@@ -135,5 +135,9 @@ def export():
     return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=routes.csv"})
 
 
+def debug_enabled():
+    return os.environ.get("FLASK_DEBUG") == "1"
+
+
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(debug=debug_enabled())
