@@ -94,6 +94,9 @@ def routes():
 @app.post("/api/routes")
 def add_route():
     d = request.json
+    for key in ("CustomerID", "SourceSet"):
+        if key not in d:
+            return jsonify(error=f"{key} is required"), 400
     run(INSERT, values(d) + [d["CustomerID"], d["SourceSet"], "ui", 0])
     return jsonify(ok=True)
 

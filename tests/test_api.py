@@ -1,3 +1,4 @@
+import pytest
 from app import COLS
 
 Q = "customer_id=1&version=updated"
@@ -24,6 +25,15 @@ def test_add_route(client):
     row = routes(client)[0] | {"Origin": "EDI", "CustomerID": 1, "SourceSet": "updated"}
     assert client.post("/api/routes", json=row).json == {"ok": True}
     assert len(routes(client)) == 3
+
+
+@pytest.mark.parametrize("missing", ["CustomerID", "SourceSet"])
+def test_add_route_missing_field(client, missing):
+    row = routes(client)[0] | {"CustomerID": 1, "SourceSet": "updated"}
+    del row[missing]
+    res = client.post("/api/routes", json=row)
+    assert res.status_code == 400 and missing in res.json["error"]
+    assert len(routes(client)) == 2
 
 
 def test_update_route(client):
