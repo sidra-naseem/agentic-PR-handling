@@ -1,0 +1,34 @@
+name: agent-review
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+# Newer commits cancel older runs: one review per PR head, saves tokens.
+concurrency:
+  group: agent-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  agent-review:
+    # Kill switch: set repo variable AGENTS_ENABLED=false to stop all agents.
+    if: vars.AGENTS_ENABLED != 'false' && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Run the BASE version of the reviewer, never the PR's own copy.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install anthropic requests
+      - run: python agents/review.py
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
