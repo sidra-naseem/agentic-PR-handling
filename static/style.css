@@ -1,0 +1,14 @@
+body { font-family: sans-serif; margin: 20px; }
+button, a[role=button] { padding: 8px 14px; border: 0; border-radius: 8px; background: #f3f3f3; cursor: pointer; color: inherit; text-decoration: none; font-size: 14px; }
+.bar { display: flex; gap: 10px; align-items: center; border: 1px solid green; padding: 12px; margin-bottom: 12px; }
+.spacer { flex: 1; }
+.scroll { overflow: auto; max-height: 70vh; }
+table { border-collapse: collapse; width: 100%; text-align: center; }
+th { background: #005000; color: white; padding: 8px; position: sticky; top: 0; }
+th input { width: 90%; border-radius: 12px; border: 0; padding: 4px 8px; }
+td { border: 1px solid #4c4; padding: 10px; background: #fffbe8; font-weight: bold; }
+tr:nth-child(odd) td { background: #f7f0dc; }
+#routeForm { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#routeForm label { display: flex; flex-direction: column; font-size: 12px; }
+#routeForm .actions { grid-column: span 2; display: flex; gap: 8px; justify-content: flex-end; }
+li { margin: 6px 0; }

@@ -1,0 +1,93 @@
+const $ = id => document.getElementById(id);
+const api = (url, method = "GET", body) =>
+  fetch("/api/" + url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(r => r.json());
+let cols = [], rows = [], filters = {};
+const cid = () => $("customer").value;
+const ver = () => $("version").value;
+const opts = (el, items, val, txt) => el.innerHTML = items.map(i => `<option value="${val(i)}">${txt(i)}</option>`).join("");
+
+function show(id) {
+  $("view").hidden = id !== "view";
+  $("mgmt").hidden = id !== "mgmt";
+  loadCustomers();
+}
+
+async function loadCustomers() {
+  const list = await api("customers");
+  const keep = cid();
+  opts($("customer"), list, c => c.CustomerID, c => c.CustomerCache);
+  if (keep) $("customer").value = keep;
+  $("customerList").innerHTML = list.map(c => `<li>${c.CustomerCache}
+    <button onclick="renameCustomer(${c.CustomerID})">Rename</button>
+    <button onclick="deleteCustomer(${c.CustomerID})">Delete</button></li>`).join("");
+  loadRoutes();
+}
+
+async function loadRoutes() {
+  if (!cid()) return;
+  rows = await api(`routes?customer_id=${cid()}&version=${ver()}`);
+  $("export").href = `/api/export?customer_id=${cid()}&version=${ver()}`;
+  drawTable();
+}
+
+function drawTable() {
+  const head = cols.map(c => `<th>${c}<br><input data-col="${c}" value="${filters[c] || ""}" placeholder="Search..."></th>`).join("");
+  const match = r => cols.every(c => String(r[c]).toLowerCase().includes((filters[c] || "").toLowerCase()));
+  const body = rows.filter(match).map(r => `<tr>
+    <td><input type="checkbox" class="pick" value="${r.RouteID}"></td>
+    <td><button onclick="editRoute(${r.RouteID})">✎</button> <button onclick="deleteRoute(${r.RouteID})">🗑</button></td>
+    ${cols.map(c => `<td>${r[c]}</td>`).join("")}</tr>`).join("");
+  $("table").innerHTML = `<thead><tr><th></th><th>Edit/Delete</th>${head}</tr></thead><tbody>${body}</tbody>`;
+}
+
+$("table").addEventListener("change", e => {
+  if (!e.target.dataset.col) return;
+  filters[e.target.dataset.col] = e.target.value;
+  drawTable();
+});
+
+function openForm(route) {
+  const r = route || {};
+  const field = c => `<label>${c}<input name="${c}" value="${r[c] ?? ""}"></label>`;
+  $("routeForm").innerHTML = cols.map(field).join("") +
+    `<div class="actions"><button value="cancel">Cancel</button><button value="save">Save</button></div>`;
+  $("routeForm").onsubmit = async e => {
+    if (e.submitter.value !== "save") return;
+    const data = Object.fromEntries(new FormData($("routeForm")));
+    if (route) await api("routes/" + route.RouteID, "PUT", data);
+    else await api("routes", "POST", { ...data, CustomerID: +cid(), SourceSet: ver() });
+    loadRoutes();
+  };
+  $("dialog").showModal();
+}
+
+const editRoute = id => openForm(rows.find(r => r.RouteID === id));
+const deleteRoute = async id => confirm("Delete this route?") && (await api("routes/" + id, "DELETE"), loadRoutes());
+
+$("add").onclick = () => openForm();
+$("customer").onchange = $("version").onchange = loadRoutes;
+$("estimate").onclick = async () => alert("Estimated GDS calls: " + (await api(`estimate?customer_id=${cid()}&version=${ver()}`)).calls);
+$("bulkDelete").onclick = async () => {
+  const ids = [...document.querySelectorAll(".pick:checked")].map(c => +c.value);
+  if (ids.length && confirm(`Delete ${ids.length} routes?`)) { await api("routes/bulk_delete", "POST", { ids }); loadRoutes(); }
+};
+
+$("newCustomer").onsubmit = async e => {
+  e.preventDefault();
+  await api("customers", "POST", { name: e.target.name.value });
+  e.target.reset();
+  loadCustomers();
+};
+const renameCustomer = async id => {
+  const name = prompt("New name:");
+  if (name) { await api("customers/" + id, "PUT", { name }); loadCustomers(); }
+};
+const deleteCustomer = async id => confirm("Delete customer and all its routes?") && (await api("customers/" + id, "DELETE"), loadCustomers());
+
+(async () => {
+  cols = await api("columns");
+  const versions = await api("versions");
+  opts($("version"), versions, v => v, v => v);
+  $("version").value = versions.includes("updated") ? "updated" : versions[0];
+  loadCustomers();
+})();

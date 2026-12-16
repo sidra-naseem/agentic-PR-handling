@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Infinite Cache</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <nav>
+    <button onclick="show('view')">Customer View</button>
+    <button onclick="show('mgmt')">Customer Management</button>
+  </nav>
+
+  <section id="view">
+    <h1>Customer View</h1>
+    <div class="bar">
+      <label>Select Customer: <select id="customer"></select></label>
+      <label>Version: <select id="version"></select></label>
+      <span class="spacer"></span>
+      <button id="estimate">Estimate GDS Cost</button>
+      <button id="bulkDelete">Bulk Delete</button>
+      <a id="export" role="button">Export Spreadsheet</a>
+      <button id="add">+ Add Route</button>
+    </div>
+    <div class="scroll"><table id="table"></table></div>
+  </section>
+
+  <section id="mgmt" hidden>
+    <h1>Customer Management</h1>
+    <form id="newCustomer"><input name="name" placeholder="New customer" required><button>Add</button></form>
+    <ul id="customerList"></ul>
+  </section>
+
+  <dialog id="dialog">
+    <form id="routeForm" method="dialog"></form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
