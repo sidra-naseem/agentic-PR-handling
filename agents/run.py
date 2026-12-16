@@ -3,9 +3,9 @@
 Plain code does branching, checks, commit, push and the PR. Claude only edits code and tests.
 It runs headless Claude Code, so it uses your plan limit; --budget caps each run.
 """
-import argparse, datetime, glob, json, os, re, shutil, subprocess, sys
+import argparse, datetime, json, os, re, subprocess, sys
 import requests
-from agents.review import MAX_LINES, PROTECTED, needs_tests
+from agents.review import MAX_LINES, PROTECTED, claude_bin, needs_tests, repo_slug
 
 LEDGER = ".agent/ledger.jsonl"
 DAILY_CAP = float(os.environ.get("AGENT_DAILY_USD", "5"))
@@ -29,15 +29,6 @@ def slug(task):
     return "agent/" + re.sub(r"[^a-z0-9]+", "-", task.lower()).strip("-")[:40]
 
 
-def claude_bin():
-    found = os.environ.get("CLAUDE_BIN") or shutil.which("claude")
-    if found:
-        return found
-    pattern = os.path.expanduser("~/.vscode/extensions/anthropic.claude-code-*/resources/native-binary/claude*")
-    hits = sorted(glob.glob(pattern))
-    return hits[-1] if hits else sys.exit("claude CLI not found; set CLAUDE_BIN")
-
-
 def spent_today(path=LEDGER):
     if not os.path.exists(path):
         return 0.0
@@ -54,7 +45,8 @@ def log_run(task, branch, cost, outcome, path=LEDGER):
 
 def build_cmd(task, budget):
     return [claude_bin(), "-p", f"{task}\n\n{RULES}", "--output-format", "json",
-            "--permission-mode", "acceptEdits", "--allowedTools", TOOLS, "--disallowedTools", DENY,
+            "--agent", "implementer", "--permission-mode", "acceptEdits",
+            "--allowedTools", TOOLS, "--disallowedTools", DENY,
             "--max-budget-usd", str(budget), "--no-session-persistence"]
 
 
@@ -85,7 +77,7 @@ def checks():
 
 
 def open_pr(branch, task, evidence):
-    repo = re.search(r"github\.com[:/](.+?)(\.git)?$", sh("git", "remote", "get-url", "origin").stdout.strip())[1]
+    repo = repo_slug()
     token = os.environ.get("GH_TOKEN")
     if not token:
         return f"https://github.com/{repo}/compare/main...{branch}?expand=1  (set GH_TOKEN to auto-open)"

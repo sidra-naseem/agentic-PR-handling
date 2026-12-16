@@ -49,3 +49,65 @@ def test_parse_limits_comments():
     many = [{"path": "a", "line": 1, "body": "b"}] * 50
     out = r.parse('{"verdict":"APPROVE","summary":"s","comments":%s}' % str(many).replace("'", '"'))
     assert len(out["comments"]) == 10
+
+
+import json
+import types
+import pytest
+
+
+def test_claude_dir_is_protected():
+    assert r.precheck(f(".claude/agents/reviewer.md"), 5, False)[0] == "ESCALATE"
+
+
+def test_review_cmd_has_no_tools_and_a_cap(monkeypatch):
+    monkeypatch.setattr(r, "claude_bin", lambda: "claude")
+    cmd = r.build_cmd()
+    assert cmd[cmd.index("--agent") + 1] == "reviewer"
+    assert cmd[cmd.index("--tools") + 1] == ""
+    assert "--max-budget-usd" in cmd and "--no-session-persistence" in cmd
+
+
+def fake_run(stdout, code=0):
+    return lambda *a, **k: types.SimpleNamespace(stdout=stdout, returncode=code)
+
+
+def test_ask_model_reads_cli_reply_and_sends_diff_on_stdin(monkeypatch):
+    seen = {}
+    reply = json.dumps({"result": '```json\n{"verdict":"APPROVE","summary":"ok","comments":[]}\n```'})
+
+    def run(cmd, **kw):
+        seen.update(kw)
+        return types.SimpleNamespace(stdout=reply, returncode=0)
+
+    monkeypatch.setattr(r, "claude_bin", lambda: "claude")
+    monkeypatch.setattr(r.subprocess, "run", run)
+    assert r.ask_model("t", "b", "DIFF")["verdict"] == "APPROVE"
+    assert "<diff>\nDIFF" in seen["input"]
+
+
+def test_ask_model_failure_escalates(monkeypatch):
+    monkeypatch.setattr(r, "claude_bin", lambda: "claude")
+    monkeypatch.setattr(r.subprocess, "run", fake_run("", 1))
+    assert r.ask_model("t", "b", "d")["verdict"] == "ESCALATE"
+
+
+def test_ask_model_timeout_escalates(monkeypatch):
+    def boom(*a, **k):
+        raise r.subprocess.TimeoutExpired("claude", 1)
+
+    monkeypatch.setattr(r, "claude_bin", lambda: "claude")
+    monkeypatch.setattr(r.subprocess, "run", boom)
+    assert r.ask_model("t", "b", "d")["verdict"] == "ESCALATE"
+
+
+def test_main_refuses_off_main(monkeypatch):
+    monkeypatch.setattr(r, "current_branch", lambda: "agent/x")
+    with pytest.raises(SystemExit, match="main"):
+        r.main(["1"])
+
+
+def test_main_honours_kill_switch(monkeypatch):
+    monkeypatch.setenv("AGENTS_ENABLED", "false")
+    with pytest.raises(SystemExit, match="disabled"):
+        r.main(["1"])
