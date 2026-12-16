@@ -5,6 +5,7 @@ It runs headless Claude Code, so it uses your plan limit; --budget caps each run
 """
 import argparse, datetime, glob, json, os, re, shutil, subprocess, sys
 import requests
+from agents.merge import pr_number, repo_slug, review_and_merge
 from agents.review import MAX_LINES, PROTECTED, needs_tests
 
 LEDGER = ".agent/ledger.jsonl"
@@ -85,7 +86,7 @@ def checks():
 
 
 def open_pr(branch, task, evidence):
-    repo = re.search(r"github\.com[:/](.+?)(\.git)?$", sh("git", "remote", "get-url", "origin").stdout.strip())[1]
+    repo = repo_slug()
     token = os.environ.get("GH_TOKEN")
     if not token:
         return f"https://github.com/{repo}/compare/main...{branch}?expand=1  (set GH_TOKEN to auto-open)"
@@ -102,6 +103,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("task")
     ap.add_argument("--push", action="store_true", help="push the branch and open a PR")
+    ap.add_argument("--merge", action="store_true", help="like --push, then show the review and ask to merge")
     ap.add_argument("--budget", type=float, default=1.0, help="max USD for this run")
     ap.add_argument("--timeout", type=int, default=900, help="max seconds")
     args = ap.parse_args()
@@ -137,9 +139,12 @@ def main():
     sh("git", "commit", "-m", f"feat: {args.task[:60]}")
     log_run(args.task, branch, cost, "committed")
     print(f"committed on {branch}; cost ${cost:.2f}; {evidence}")
-    if args.push:
+    if args.push or args.merge:
         sh("git", "push", "-u", "origin", branch)
-        print("PR:", open_pr(branch, args.task, evidence))
+        url = open_pr(branch, args.task, evidence)
+        print("PR:", url)
+        if args.merge and pr_number(url):
+            review_and_merge(repo_slug(), pr_number(url), os.environ["GH_TOKEN"])
 
 
 if __name__ == "__main__":
