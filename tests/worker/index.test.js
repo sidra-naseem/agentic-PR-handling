@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import worker, { COLS } from "../../worker/index.js";
 
 const fakeDB = (rows, fail) => ({
+  sql: null,
   prepare(sql) {
+    this.sql = sql;
     return {
       all: async () => {
         if (fail) throw new Error("boom");
-        fakeDB.sql = sql;
         return { results: rows };
       },
     };
@@ -24,11 +25,12 @@ test("GET /api/columns returns COLS", async () => {
 });
 
 test("GET /api/versions returns distinct SourceSet values", async () => {
-  const env = { DB: fakeDB([{ SourceSet: "v1" }, { SourceSet: "v2" }]) };
+  const db = fakeDB([{ SourceSet: "v1" }, { SourceSet: "v2" }]);
+  const env = { DB: db };
   const res = await get("/api/versions", env);
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), ["v1", "v2"]);
-  assert.match(fakeDB.sql, /SELECT DISTINCT SourceSet FROM Routes/);
+  assert.match(db.sql, /SELECT DISTINCT SourceSet FROM Routes/);
 });
 
 test("GET /api/versions with empty table returns []", async () => {

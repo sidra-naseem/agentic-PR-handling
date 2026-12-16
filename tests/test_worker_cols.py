@@ -6,8 +6,9 @@ WORKER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 
 def test_worker_cols_match_app_cols():
     src = open(os.path.join(WORKER, "index.js"), encoding="utf-8").read()
-    body = re.search(r"export const COLS = (\[.*?\]);", src, re.S).group(1)
-    assert json.loads(body) == app.COLS
+    found = re.search(r"export const COLS = (\[.*?\]);", src, re.S)
+    assert found, "worker/index.js must define `export const COLS = [...];`"
+    assert json.loads(found.group(1)) == app.COLS
 
 
 def test_wrangler_config_binds_assets_and_d1():
