@@ -33,3 +33,9 @@ def test_build_cmd_limits_tools_and_budget(monkeypatch):
     assert cmd[cmd.index("--max-budget-usd") + 1] == "0.5"
     assert "Bash(git *)" in cmd[cmd.index("--disallowedTools") + 1]
     assert "-p" in cmd and "--no-session-persistence" in cmd
+
+
+def test_build_cmd_uses_implementer_agent(monkeypatch):
+    monkeypatch.setattr(run, "claude_bin", lambda: "claude")
+    cmd = run.build_cmd("do it", 0.5)
+    assert cmd[cmd.index("--agent") + 1] == "implementer"
