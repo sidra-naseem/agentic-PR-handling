@@ -10,11 +10,12 @@ from agents.review import MAX_LINES, PROTECTED, needs_tests
 
 LEDGER = ".agent/ledger.jsonl"
 DAILY_CAP = float(os.environ.get("AGENT_DAILY_USD", "5"))
-TOOLS = "Read Edit Write Glob Grep Bash(python *) Bash(pytest *)"
+TOOLS = "Read Edit Write Glob Grep Bash(python *) Bash(pytest *) Bash(node *)"
 DENY = "Bash(git *) WebFetch WebSearch"
 RULES = (
     "Follow AGENTS.md. Work only on this task. Write the failing test first, then the smallest change. "
     "Run `python -m pytest -q` and `python scripts/smoke.py` until both pass. "
+    "If tests/worker/ has JavaScript tests, also run `node --test tests/worker` until it passes. "
     "Do not use git: the runner commits. Do not touch .github/, agents/, AGENTS.md or CLAUDE.md."
 )
 
@@ -77,12 +78,20 @@ def violations(names, lines):
     return bad
 
 
+def js_tests():
+    return bool(glob.glob("tests/worker/*.test.js"))
+
+
 def checks():
     py = sys.executable
     tests = subprocess.run([py, "-m", "pytest", "-q"], capture_output=True, text=True)
     smoke = subprocess.run([py, "scripts/smoke.py"], capture_output=True, text=True)
-    ok = tests.returncode == 0 and smoke.returncode == 0
-    return ok, tests.stdout.strip().splitlines()[-1] if tests.stdout.strip() else "no test output"
+    node = subprocess.run(["node", "--test", "tests/worker"], capture_output=True, text=True) if js_tests() else None
+    ok = tests.returncode == 0 and smoke.returncode == 0 and (node is None or node.returncode == 0)
+    line = tests.stdout.strip().splitlines()[-1] if tests.stdout.strip() else "no test output"
+    if node:
+        line += "; node tests " + ("passed" if node.returncode == 0 else "failed")
+    return ok, line
 
 
 def open_pr(branch, task, evidence):

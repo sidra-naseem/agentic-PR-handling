@@ -33,3 +33,45 @@ def test_build_cmd_limits_tools_and_budget(monkeypatch):
     assert cmd[cmd.index("--max-budget-usd") + 1] == "0.5"
     assert "Bash(git *)" in cmd[cmd.index("--disallowedTools") + 1]
     assert "-p" in cmd and "--no-session-persistence" in cmd
+
+
+import types
+
+
+def fake_subprocess(monkeypatch, node_ok=True):
+    calls = []
+
+    def run_(cmd, **kw):
+        calls.append(cmd)
+        failed = cmd[0] == "node" and not node_ok
+        return types.SimpleNamespace(returncode=1 if failed else 0, stdout="3 passed in 0.1s")
+
+    monkeypatch.setattr(run.subprocess, "run", run_)
+    return calls
+
+
+def test_node_is_an_allowed_tool():
+    assert "Bash(node *)" in run.TOOLS
+
+
+def test_checks_run_node_tests_when_present(monkeypatch):
+    calls = fake_subprocess(monkeypatch)
+    monkeypatch.setattr(run, "js_tests", lambda: True)
+    ok, evidence = run.checks()
+    assert ok and ["node", "--test", "tests/worker"] in calls
+    assert "node tests passed" in evidence
+
+
+def test_failing_node_tests_fail_the_checks(monkeypatch):
+    fake_subprocess(monkeypatch, node_ok=False)
+    monkeypatch.setattr(run, "js_tests", lambda: True)
+    ok, evidence = run.checks()
+    assert not ok and "node tests failed" in evidence
+
+
+def test_checks_skip_node_without_js_tests(monkeypatch):
+    calls = fake_subprocess(monkeypatch)
+    monkeypatch.setattr(run, "js_tests", lambda: False)
+    ok, evidence = run.checks()
+    assert ok and not any(c[0] == "node" for c in calls)
+    assert evidence == "3 passed in 0.1s"
