@@ -75,3 +75,9 @@ def test_customer_crud(client):
 def test_delete_customer_removes_routes(client):
     client.delete("/api/customers/1")
     assert routes(client) == []
+
+
+def test_add_route_without_json_body_is_400(client):
+    res = client.post("/api/routes")
+    assert res.status_code == 400 and "error" in res.json
+    assert len(routes(client)) == 2
