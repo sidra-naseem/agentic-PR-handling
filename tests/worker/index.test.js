@@ -6,12 +6,17 @@ const fakeDB = (rows, fail) => ({
   sql: null,
   prepare(sql) {
     this.sql = sql;
-    return {
+    const stmt = {
+      bind: (...args) => {
+        this.args = args;
+        return stmt;
+      },
       all: async () => {
         if (fail) throw new Error("boom");
         return { results: rows };
       },
     };
+    return stmt;
   },
 });
 
@@ -44,8 +49,48 @@ test("GET /api/versions maps a DB failure to 503", async () => {
   assert.deepEqual(await res.json(), { error: "database unavailable" });
 });
 
+test("GET /api/customers returns rows ordered by CustomerCache", async () => {
+  const rows = [{ CustomerID: 1, CustomerCache: "a" }];
+  const db = fakeDB(rows);
+  const res = await get("/api/customers", { DB: db });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), rows);
+  assert.match(db.sql, /FROM Customers ORDER BY CustomerCache/);
+});
+
+test("GET /api/customers maps a DB failure to 503", async () => {
+  const res = await get("/api/customers", { DB: fakeDB([], true) });
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { error: "database unavailable" });
+});
+
+test("GET /api/routes binds customer_id and version", async () => {
+  const rows = [{ RouteID: 1 }];
+  const db = fakeDB(rows);
+  const res = await get("/api/routes?customer_id=7&version=v1%27%3B--", { DB: db });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), rows);
+  assert.match(db.sql, /WHERE CustomerID=\? AND SourceSet=\? ORDER BY RouteID/);
+  assert.deepEqual(db.args, ["7", "v1';--"]);
+  assert.ok(!db.sql.includes("v1"));
+});
+
+test("GET /api/routes without customer_id or version returns 400", async () => {
+  for (const q of ["", "?customer_id=7", "?version=v1", "?customer_id=&version=v1"]) {
+    const res = await get("/api/routes" + q, { DB: fakeDB([]) });
+    assert.equal(res.status, 400);
+    assert.equal(typeof (await res.json()).error, "string");
+  }
+});
+
+test("GET /api/routes maps a DB failure to 503", async () => {
+  const res = await get("/api/routes?customer_id=7&version=v1", { DB: fakeDB([], true) });
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { error: "database unavailable" });
+});
+
 test("other /api/ paths return 501", async () => {
-  for (const path of ["/api/customers", "/api/nope"]) {
+  for (const path of ["/api/nope", "/api/export"]) {
     const res = await get(path);
     assert.equal(res.status, 501);
     assert.deepEqual(await res.json(), { error: "not implemented" });
