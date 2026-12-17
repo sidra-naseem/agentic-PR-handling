@@ -6,7 +6,7 @@ Exit code 0 = APPROVE, 1 = anything else (so the check blocks the merge).
 import json, os, sys
 import requests
 
-MODEL = os.environ.get("REVIEW_MODEL", "claude-haiku-5-5")
+MODEL = os.environ.get("REVIEW_MODEL", "claude-sonnet-5-5")
 MAX_LINES = 150
 MAX_DIFF_CHARS = 60_000
 PROTECTED = (".github/", "AGENTS.md", "agents/")
