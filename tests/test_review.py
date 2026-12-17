@@ -49,3 +49,18 @@ def test_parse_limits_comments():
     many = [{"path": "a", "line": 1, "body": "b"}] * 50
     out = r.parse('{"verdict":"APPROVE","summary":"s","comments":%s}' % str(many).replace("'", '"'))
     assert len(out["comments"]) == 10
+
+
+import importlib
+
+
+def test_default_review_model_is_sonnet(monkeypatch):
+    monkeypatch.delenv("REVIEW_MODEL", raising=False)
+    assert importlib.reload(r).MODEL == "claude-sonnet-5-5"
+
+
+def test_review_model_env_override(monkeypatch):
+    monkeypatch.setenv("REVIEW_MODEL", "claude-opus-5-5")
+    assert importlib.reload(r).MODEL == "claude-opus-5-5"
+    monkeypatch.delenv("REVIEW_MODEL")
+    importlib.reload(r)
