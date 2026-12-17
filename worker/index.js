@@ -39,9 +39,62 @@ async function routes(env, params) {
   return r ? json(r) : unavailable();
 }
 
+const bad = (msg) => json({ error: msg }, 400);
+
+async function parseName(request) {
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return { err: bad("body must be JSON") };
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { err: bad("body must be an object") };
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  if (!name || name.length > 100) return { err: bad("name must be 1-100 characters") };
+  return { name };
+}
+
+// Runs a customer write; maps duplicate names to 409 and other failures to 503.
+async function write(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    if (/UNIQUE constraint failed/.test(err.message)) return json({ error: "customer already exists" }, 409);
+    console.error("customer write failed:", err.message);
+    return unavailable();
+  }
+}
+
+const notFound = () => json({ error: "customer not found" }, 404);
+
+async function addCustomer(request, env) {
+  const { name, err } = await parseName(request);
+  if (err) return err;
+  return write(async () => {
+    const r = await env.DB.prepare("INSERT INTO Customers (CustomerCache) VALUES (?)").bind(name).run();
+    return json({ id: r.meta.last_row_id });
+  });
+}
+
+async function renameCustomer(request, env, id) {
+  const { name, err } = await parseName(request);
+  if (err) return err;
+  return write(async () => {
+    const sql = "UPDATE Customers SET CustomerCache=? WHERE CustomerID=?";
+    const r = await env.DB.prepare(sql).bind(name, id).run();
+    return r.meta.changes ? json({ ok: true }) : notFound();
+  });
+}
+
 export default {
   async fetch(request, env) {
     const { pathname, searchParams } = new URL(request.url);
+    if (request.method === "POST" && pathname === "/api/customers") return addCustomer(request, env);
+    const m = pathname.match(/^\/api\/customers\/([^/]+)$/);
+    if (m && request.method === "PUT") {
+      if (!/^[1-9]\d*$/.test(m[1])) return bad("id must be a positive integer");
+      return renameCustomer(request, env, Number(m[1]));
+    }
     if (request.method === "GET" && pathname === "/api/columns") return json(COLS);
     if (request.method === "GET" && pathname === "/api/versions") return versions(env);
     if (request.method === "GET" && pathname === "/api/customers") return customers(env);
