@@ -64,3 +64,52 @@ def test_review_model_env_override(monkeypatch):
     assert importlib.reload(r).MODEL == "claude-opus-5-5"
     monkeypatch.delenv("REVIEW_MODEL")
     importlib.reload(r)
+
+
+import datetime
+
+
+def test_facts_state_size_limit_date_and_files():
+    text = r.facts(f("app.py", "tests/t.py"), 123, today=datetime.date(2026, 12, 17))
+    assert "2026-12-17" in text and "app.py" in text
+    assert f"Changed lines: 123 (limit {r.MAX_LINES}, within the limit)" in text
+    assert "Tests changed: yes" in text
+
+
+def test_facts_flag_over_limit_and_no_tests():
+    text = r.facts(f("app.py"), r.MAX_LINES + 1, today=datetime.date(2026, 1, 1))
+    assert "over the limit" in text and "Tests changed: no" in text
+
+
+def test_facts_cap_the_file_list():
+    text = r.facts(f(*[f"f{i}.py" for i in range(100)]), 5, today=datetime.date(2026, 1, 1))
+    assert "f29.py" in text and "f30.py" not in text and "70 more" in text
+
+
+def test_user_message_puts_facts_before_the_diff():
+    msg = r.user_message("t", "b", "DIFF", "FACTS")
+    assert msg.index("<facts>") < msg.index("<diff>") and "FACTS" in msg and "DIFF" in msg
+
+
+def test_system_prompt_forbids_invented_rules_and_trusts_facts():
+    p = r.system_prompt()
+    assert "do not invent" in p.lower() and "<facts>" in p
+
+
+def test_ask_model_sends_facts_in_the_request(monkeypatch):
+    import sys, types
+    seen = {}
+
+    class Messages:
+        def create(self, **kw):
+            seen.update(kw)
+            block = types.SimpleNamespace(type="text", text='{"verdict":"APPROVE","summary":"s","comments":[]}')
+            return types.SimpleNamespace(content=[block], stop_reason="end_turn",
+                                         usage=types.SimpleNamespace(input_tokens=1, output_tokens=1))
+
+    fake = types.SimpleNamespace(Anthropic=lambda: types.SimpleNamespace(messages=Messages()))
+    monkeypatch.setitem(sys.modules, "anthropic", fake)
+    assert r.ask_model("t", "b", "DIFF", "FACTS-123")["verdict"] == "APPROVE"
+    content = seen["messages"][0]["content"]
+    assert "FACTS-123" in content and "DIFF" in content
+    assert "<facts>" in seen["system"]
