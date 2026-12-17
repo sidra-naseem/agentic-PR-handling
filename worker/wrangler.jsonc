@@ -1,0 +1,16 @@
+{
+  "name": "cache-mgmt",
+  "main": "index.js",
+  "compatibility_date": "2026-12-16",
+  "assets": {
+    "directory": "../static",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "cache-mgmt",
+      "database_id": "e48ffe80-5ab3-4fe4-9554-2fbcdf1a08d5"
+    }
+  ]
+}

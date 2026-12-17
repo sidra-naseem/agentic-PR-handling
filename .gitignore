@@ -4,5 +4,6 @@ __pycache__/
 CLAUDE.md
 PLAN.md
 .agent/
+.wrangler/
 
 summary_Ph1.md
