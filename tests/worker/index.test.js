@@ -72,7 +72,7 @@ test("GET /api/routes binds customer_id and version", async () => {
   assert.deepEqual(await res.json(), rows);
   assert.match(db.sql, /WHERE CustomerID=\? AND SourceSet=\? ORDER BY RouteID/);
   assert.deepEqual(db.args, ["7", "v1';--"]);
-  assert.ok(!db.sql.includes("v1"));
+  assert.ok(!db.sql.includes("';--"), "payload must never reach the SQL text");
 });
 
 test("GET /api/routes without customer_id or version returns 400", async () => {
