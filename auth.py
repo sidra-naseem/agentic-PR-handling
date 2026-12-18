@@ -1,10 +1,11 @@
 """Accounts: password hashing, input rules, auth tables, admin creation. No Flask here."""
-import datetime, hashlib, logging, math, re, secrets, sqlite3, time
+import base64, datetime, hashlib, logging, math, re, secrets, sqlite3, time
 from werkzeug.security import check_password_hash, generate_password_hash
 
 MIN_LEN, MAX_LEN = 12, 128
 RESET_HOURS = 1
 MAX_FAILS, WINDOW = 5, 15 * 60
+PBKDF2_ITERATIONS = 100_000  # the most Cloudflare Workers allow
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS Users (UserID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -149,6 +150,24 @@ def insert_user(con, email, password, admin, customer_id=None):
                     (email, hash_password(password), admin, customer_id))
     except sqlite3.IntegrityError:
         raise Duplicate("user already exists") from None
+
+
+def pbkdf2_hash(password, salt=None):
+    """Hash the Cloudflare Worker can verify (Web Crypto has no scrypt): pbkdf2-sha256$iterations$salt$hash."""
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ITERATIONS, 32)
+    return "$".join(["pbkdf2-sha256", str(PBKDF2_ITERATIONS), base64.b64encode(salt).decode(), base64.b64encode(digest).decode()])
+
+
+def worker_user_sql(email, password, customer_id):
+    """SQL to add one user to the Worker's D1 (customer_id None means admin). Run it with wrangler d1 execute."""
+    problem = email_error(email) or password_error(password)
+    if problem:
+        raise AuthError(problem)
+    quoted = email.replace("'", "''")
+    customer = "NULL" if customer_id is None else str(int(customer_id))
+    return (f"INSERT INTO Users(Email, PasswordHash, IsAdmin, CustomerID) VALUES "
+            f"('{quoted}', '{pbkdf2_hash(password)}', {0 if customer_id is not None else 1}, {customer});\n")
 
 
 def make_admin(path, email, password):

@@ -1,4 +1,7 @@
-// Cloudflare Worker: read endpoints (columns, versions, customers, routes); the rest is not implemented yet.
+// Cloudflare Worker: login, then read endpoints (columns, versions, customers, routes) and customer writes.
+// Every /api route except login, logout and me needs a session. A user sees only their own customer; admin sees all.
+import { readSession } from "./auth.js";
+import { login, logout, who } from "./login.js";
 export const COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType", "RequestedFlightType",
   "DayOfWeek", "ReturnDays", "MinAdvanceDays", "MaxAdvanceDays", "IncludeSemiDeferredFares",
   "IncludeAlternateRoutes", "IncludeCorporateFares", "IncludeBaggageOnlyFares",
@@ -20,20 +23,26 @@ async function rows(env, name, sql, params = []) {
 
 const unavailable = () => json({ error: "database unavailable" }, 503);
 
-async function versions(env) {
-  const r = await rows(env, "versions", "SELECT DISTINCT SourceSet FROM Routes");
+const owns = (s, cid) => !!s.admin || (s.cid != null && String(cid) === String(s.cid));
+const own = (s, sql, tail = "") => (s.admin ? [sql + tail, []] : [`${sql} WHERE CustomerID=?${tail}`, [s.cid]]);
+
+async function versions(env, s) {
+  const [sql, args] = own(s, "SELECT DISTINCT SourceSet FROM Routes");
+  const r = await rows(env, "versions", sql, args);
   return r ? json(r.map((x) => x.SourceSet)) : unavailable();
 }
 
-async function customers(env) {
-  const r = await rows(env, "customers", "SELECT * FROM Customers ORDER BY CustomerCache");
+async function customers(env, s) {
+  const [sql, args] = own(s, "SELECT * FROM Customers", " ORDER BY CustomerCache");
+  const r = await rows(env, "customers", sql, args);
   return r ? json(r) : unavailable();
 }
 
-async function routes(env, params) {
+async function routes(env, params, s) {
   const cid = params.get("customer_id");
   const version = params.get("version");
   if (!cid || !version) return json({ error: "customer_id and version are required" }, 400);
+  if (!owns(s, cid)) return json({ error: "not found" }, 404);
   const r = await rows(env, "routes",
     "SELECT * FROM Routes WHERE CustomerID=? AND SourceSet=? ORDER BY RouteID", [cid, version]);
   return r ? json(r) : unavailable();
@@ -96,9 +105,22 @@ async function deleteCustomer(env, id) {
   });
 }
 
+function cookieValue(request, name) {
+  const m = (request.headers.get("Cookie") || "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
+  return m ? m[1] : null;
+}
+
 export default {
   async fetch(request, env) {
     const { pathname, searchParams } = new URL(request.url);
+    const key = `${request.method} ${pathname}`;
+    if (key === "POST /api/login") return login(request, env);
+    const s = await readSession(env.SESSION_SECRET, cookieValue(request, "session"));
+    if (key === "POST /api/logout") return logout(request, env, s);
+    if (!s) return json({ error: "login required" }, 401);
+    if (key === "GET /api/me") return json(who(s));
+    const isCustomerWrite = pathname === "/api/customers" || /^\/api\/customers\/[^/]+$/.test(pathname);
+    if (isCustomerWrite && request.method !== "GET" && !s.admin) return json({ error: "admin only" }, 403);
     if (request.method === "POST" && pathname === "/api/customers") return addCustomer(request, env);
     const m = pathname.match(/^\/api\/customers\/([^/]+)$/);
     if (m && ["PUT", "DELETE"].includes(request.method)) {
@@ -107,9 +129,9 @@ export default {
       return request.method === "PUT" ? renameCustomer(request, env, id) : deleteCustomer(env, id);
     }
     if (request.method === "GET" && pathname === "/api/columns") return json(COLS);
-    if (request.method === "GET" && pathname === "/api/versions") return versions(env);
-    if (request.method === "GET" && pathname === "/api/customers") return customers(env);
-    if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams);
+    if (request.method === "GET" && pathname === "/api/versions") return versions(env, s);
+    if (request.method === "GET" && pathname === "/api/customers") return customers(env, s);
+    if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams, s);
     return json({ error: "not implemented" }, 501);
   },
 };

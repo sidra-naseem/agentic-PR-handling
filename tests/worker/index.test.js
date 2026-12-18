@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { COLS } from "../../worker/index.js";
+import { makeSession } from "../../worker/auth.js";
+
+// These tests run as a logged-in admin; auth.test.js covers login, the guard and per-customer limits.
+const SECRET = "test-only-session-secret-0123456789";
+const ADMIN = { Cookie: `session=${await makeSession(SECRET, { uid: 1, email: "a@x.com", admin: 1, cid: null })}` };
+const authed = (env) => ({ SESSION_SECRET: SECRET, ...env });
 
 const fakeDB = (rows, fail) => ({
   sql: null,
@@ -20,7 +26,7 @@ const fakeDB = (rows, fail) => ({
   },
 });
 
-const get = (path, env = {}) => worker.fetch(new Request("http://x" + path), env);
+const get = (path, env = {}) => worker.fetch(new Request("http://x" + path, { headers: ADMIN }), authed(env));
 
 test("GET /api/columns returns COLS", async () => {
   const res = await get("/api/columns");
@@ -98,7 +104,7 @@ test("other /api/ paths return 501", async () => {
 });
 
 test("POST /api/columns returns 501", async () => {
-  const res = await worker.fetch(new Request("http://x/api/columns", { method: "POST" }), {});
+  const res = await worker.fetch(new Request("http://x/api/columns", { method: "POST", headers: ADMIN }), authed({}));
   assert.equal(res.status, 501);
 });
 
@@ -128,9 +134,9 @@ const writeDB = ({ fail, changes = 1, lastId = 5 } = {}) => {
 };
 
 const send = (method, path, body, env) => {
-  const init = { method };
+  const init = { method, headers: { ...ADMIN } };
   if (body !== undefined) init.body = typeof body === "string" ? body : JSON.stringify(body);
-  return worker.fetch(new Request("http://x" + path, init), env);
+  return worker.fetch(new Request("http://x" + path, init), authed(env));
 };
 const unique = () => new Error("D1_ERROR: UNIQUE constraint failed: Customers.CustomerCache");
 
