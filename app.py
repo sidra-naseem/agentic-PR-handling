@@ -1,5 +1,6 @@
 """Minimal cache-management API + static UI, backed by cache_data.db."""
 import csv, io, os, sqlite3
+import auth
 from flask import Flask, Response, g, jsonify, request
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache_data.db")
@@ -148,4 +149,5 @@ def debug_enabled():
 
 
 if __name__ == "__main__":
+    app.secret_key = auth.require_secret(os.environ)
     app.run(debug=debug_enabled())

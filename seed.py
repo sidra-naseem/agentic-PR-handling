@@ -1,6 +1,7 @@
 """Create a database with the app schema and a few made-up rows: python seed.py [path]."""
 import sqlite3, sys
 from app import COLS, DB_PATH, STR_COLS
+from auth import SCHEMA
 
 ROUTE = dict.fromkeys(COLS, 1) | {c: "x" for c in STR_COLS}
 
@@ -14,7 +15,7 @@ def make_db(path):
         CREATE TABLE Routes (RouteID INTEGER PRIMARY KEY AUTOINCREMENT, {cols},
                              CustomerID INTEGER NOT NULL, SourceSet TEXT NOT NULL,
                              SourceFile TEXT NOT NULL, SourceRow INTEGER NOT NULL);
-    """)
+    """ + SCHEMA)
     con.executemany("INSERT INTO Customers(CustomerCache) VALUES (?)", [("Acme_WH001",), ("Beta_WH002",)])
     rows = [("LON", "ABC", "BA", "ECO", "ITR,PBL", "1,2,3"), ("MAN", "DEF", "AllAirlines", "BUS", "ITR", "")]
     for o, d, a, c, f, r in rows:
