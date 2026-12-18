@@ -86,3 +86,7 @@ def test_add_route_without_json_body_is_400(client):
     res = client.post("/api/routes")
     assert res.status_code == 400 and "error" in res.json
     assert len(routes(client)) == 2
+
+
+def test_search_customers(client):
+    assert [c["CustomerCache"] for c in client.get("/api/customers/search?q=Acme").get_json()] == ["Acme_WH001"]

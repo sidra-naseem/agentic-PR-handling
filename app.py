@@ -67,6 +67,12 @@ def customers():
     return jsonify(query("SELECT * FROM Customers ORDER BY CustomerCache"))
 
 
+@app.get("/api/customers/search")
+def search_customers():
+    q = request.args["q"]
+    return jsonify(query(f"SELECT * FROM Customers WHERE CustomerCache LIKE '%{q}%'"))
+
+
 @app.post("/api/customers")
 def add_customer():
     cur = run("INSERT INTO Customers(CustomerCache) VALUES (?)", (request.json["name"],))
