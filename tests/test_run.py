@@ -75,3 +75,31 @@ def test_checks_skip_node_without_js_tests(monkeypatch):
     ok, evidence = run.checks()
     assert ok and not any(c[0] == "node" for c in calls)
     assert evidence == "3 passed in 0.1s"
+
+
+def test_auto_merge_enables_and_logs(monkeypatch, capsys):
+    rows = []
+    monkeypatch.setattr(run, "repo_slug", lambda: "o/r")
+    monkeypatch.setenv("GH_TOKEN", "tok")
+    monkeypatch.setattr(run, "enable_auto_merge", lambda repo, pr, token: (True, "enabled " + str(pr)))
+    monkeypatch.setattr(run, "log_run", lambda *a: rows.append(a))
+    run.auto_merge("task", "agent/x", "https://github.com/o/r/pull/9")
+    assert "enabled 9" in capsys.readouterr().out
+    assert rows == [("task", "agent/x", 0, "auto-merge enabled")]
+
+
+def test_auto_merge_refusal_is_logged(monkeypatch):
+    rows = []
+    monkeypatch.setattr(run, "repo_slug", lambda: "o/r")
+    monkeypatch.setenv("GH_TOKEN", "tok")
+    monkeypatch.setattr(run, "enable_auto_merge", lambda *a: (False, "refused"))
+    monkeypatch.setattr(run, "log_run", lambda *a: rows.append(a))
+    run.auto_merge("task", "agent/x", "https://github.com/o/r/pull/9")
+    assert rows[0][3] == "auto-merge refused"
+
+
+def test_auto_merge_skipped_without_a_pr(monkeypatch, capsys):
+    called = []
+    monkeypatch.setattr(run, "enable_auto_merge", lambda *a: called.append(a))
+    run.auto_merge("task", "agent/x", "https://github.com/o/r/compare/main...x (set GH_TOKEN to auto-open)")
+    assert not called and "skipped" in capsys.readouterr().out

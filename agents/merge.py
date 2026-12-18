@@ -7,6 +7,9 @@ import argparse, os, re, subprocess, sys, time
 from agents.review import gh
 
 WAIT, STEP, MAX_DIFF_LINES = 180, 10, 300
+REQUIRED = {"tests", "agent-review"}
+AUTO_MERGE = ("mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:MERGE})"
+              "{pullRequest{number}}}")
 
 
 def repo_slug():
@@ -33,6 +36,27 @@ def wait_for_checks(repo, sha, token, wait=WAIT):
             break
         time.sleep(STEP)
     return checks_state(runs), runs
+
+
+def required_checks(repo, token):
+    rules = gh(f"/repos/{repo}/rules/branches/main", token).json()
+    if not isinstance(rules, list):
+        return set()
+    return {c["context"] for r in rules if r["type"] == "required_status_checks"
+            for c in r["parameters"]["required_status_checks"]}
+
+
+def enable_auto_merge(repo, pr, token):
+    """Ask GitHub to merge when the required checks pass. Refuses unless main requires both checks."""
+    missing = REQUIRED - required_checks(repo, token)
+    if missing:
+        return False, f"auto-merge not enabled: main does not require {', '.join(sorted(missing))}"
+    node = gh(f"/repos/{repo}/pulls/{pr}", token).json()["node_id"]
+    resp = gh("/graphql", token, method="POST", json={"query": AUTO_MERGE, "variables": {"id": node}})
+    errors = resp.json().get("errors")
+    if resp.status_code != 200 or errors:
+        return False, f"auto-merge not enabled: {errors[0]['message'] if errors else resp.status_code}"
+    return True, "auto-merge enabled: GitHub merges when tests and agent-review pass"
 
 
 def sync_main():

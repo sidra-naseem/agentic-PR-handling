@@ -91,3 +91,54 @@ def test_closed_stdin_counts_as_no(monkeypatch):
         raise EOFError
 
     assert m.review_and_merge("o/r", 1, "tok", ask=eof) is False
+
+
+RULES = [{"type": "required_status_checks", "parameters": {"required_status_checks": [
+    {"context": "tests"}, {"context": "agent-review"}]}}]
+
+
+def auto_gh(rules, graphql=None, calls=None):
+    calls = [] if calls is None else calls
+
+    def gh(path, token, **kw):
+        calls.append((kw.get("method", "GET"), path, kw.get("json")))
+        if path.startswith("/repos/o/r/rules/"):
+            return Resp(rules)
+        if path == "/graphql":
+            return Resp(graphql or {"data": {}})
+        return Resp({"node_id": "PR_node"})
+    return gh
+
+
+def test_required_checks_ignores_other_rules(monkeypatch):
+    monkeypatch.setattr(m, "gh", auto_gh([{"type": "deletion", "parameters": None}] + RULES))
+    assert m.required_checks("o/r", "tok") == {"tests", "agent-review"}
+
+
+def test_required_checks_survives_an_error_body(monkeypatch):
+    monkeypatch.setattr(m, "gh", auto_gh({"message": "Not Found"}))
+    assert m.required_checks("o/r", "tok") == set()
+
+
+def test_auto_merge_refused_when_main_does_not_require_both_checks(monkeypatch):
+    calls = []
+    only_tests = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "tests"}]}}]
+    monkeypatch.setattr(m, "gh", auto_gh(only_tests, calls=calls))
+    ok, msg = m.enable_auto_merge("o/r", 5, "tok")
+    assert not ok and "agent-review" in msg
+    assert not any(c[1] == "/graphql" for c in calls)
+
+
+def test_auto_merge_enabled_sends_the_pr_node_id(monkeypatch):
+    calls = []
+    monkeypatch.setattr(m, "gh", auto_gh(RULES, calls=calls))
+    ok, msg = m.enable_auto_merge("o/r", 5, "tok")
+    sent = [c for c in calls if c[1] == "/graphql"][0]
+    assert ok and sent[0] == "POST" and sent[2]["variables"] == {"id": "PR_node"}
+    assert "enablePullRequestAutoMerge" in sent[2]["query"] and "MERGE" in sent[2]["query"]
+
+
+def test_auto_merge_reports_a_graphql_error(monkeypatch):
+    monkeypatch.setattr(m, "gh", auto_gh(RULES, graphql={"errors": [{"message": "Auto merge is not allowed"}]}))
+    ok, msg = m.enable_auto_merge("o/r", 5, "tok")
+    assert not ok and "Auto merge is not allowed" in msg

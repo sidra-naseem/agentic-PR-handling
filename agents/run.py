@@ -5,7 +5,7 @@ It runs headless Claude Code, so it uses your plan limit; --budget caps each run
 """
 import argparse, datetime, glob, json, os, re, shutil, subprocess, sys
 import requests
-from agents.merge import pr_number, repo_slug, review_and_merge
+from agents.merge import enable_auto_merge, pr_number, repo_slug, review_and_merge
 from agents.review import MAX_LINES, PROTECTED, needs_tests
 
 LEDGER = ".agent/ledger.jsonl"
@@ -108,11 +108,23 @@ def open_pr(branch, task, evidence):
     return resp.json().get("html_url", resp.text)
 
 
+def auto_merge(task, branch, url):
+    number = pr_number(url)
+    if not number:
+        print("auto-merge skipped: no PR was opened (set GH_TOKEN)")
+        return
+    ok, msg = enable_auto_merge(repo_slug(), number, os.environ["GH_TOKEN"])
+    print(msg)
+    log_run(task, branch, 0, "auto-merge enabled" if ok else "auto-merge refused")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("task")
     ap.add_argument("--push", action="store_true", help="push the branch and open a PR")
     ap.add_argument("--merge", action="store_true", help="like --push, then show the review and ask to merge")
+    ap.add_argument("--auto-merge", action="store_true",
+                    help="like --push, then let GitHub merge when tests and agent-review pass")
     ap.add_argument("--budget", type=float, default=1.0, help="max USD for this run")
     ap.add_argument("--timeout", type=int, default=900, help="max seconds")
     args = ap.parse_args()
@@ -148,10 +160,12 @@ def main():
     sh("git", "commit", "-m", f"feat: {args.task[:60]}")
     log_run(args.task, branch, cost, "committed")
     print(f"committed on {branch}; cost ${cost:.2f}; {evidence}")
-    if args.push or args.merge:
+    if args.push or args.merge or args.auto_merge:
         sh("git", "push", "-u", "origin", branch)
         url = open_pr(branch, args.task, evidence)
         print("PR:", url)
+        if args.auto_merge:
+            auto_merge(args.task, branch, url)
         if args.merge and pr_number(url):
             review_and_merge(repo_slug(), pr_number(url), os.environ["GH_TOKEN"])
 
