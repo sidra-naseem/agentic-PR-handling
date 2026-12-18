@@ -93,3 +93,8 @@ def test_add_route_without_json_body_is_400(client):
     res = client.post("/api/routes")
     assert res.status_code == 400 and "error" in res.json
     assert len(routes(client)) == 2
+
+
+def test_routes_page_returns_at_most_size_rows(client):
+    rows = client.get("/api/routes/page?customer_id=1&version=updated&page=1&size=1").get_json()
+    assert isinstance(rows, list) and len(rows) <= 1
