@@ -103,3 +103,8 @@ def test_auto_merge_skipped_without_a_pr(monkeypatch, capsys):
     monkeypatch.setattr(run, "enable_auto_merge", lambda *a: called.append(a))
     run.auto_merge("task", "agent/x", "https://github.com/o/r/compare/main...x (set GH_TOKEN to auto-open)")
     assert not called and "skipped" in capsys.readouterr().out
+
+
+def test_numstat_lines_counts_code_only():
+    out = "10\t2\tapp.py\n300\t0\ttests/test_a.py\n-\t-\timg.png\n40\t0\tworker/schema.sql\n"
+    assert run.numstat_lines(out) == 12
