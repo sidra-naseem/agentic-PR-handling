@@ -43,6 +43,22 @@ def verify_password(stored, password):
         return False
 
 
+DUMMY_HASH = hash_password("dummy password for equal timing")
+
+
+def authenticate(con, email, password):
+    """Return the user row for a good email and password, else None. Unknown email costs the same hash check."""
+    if not isinstance(email, str) or not isinstance(password, str) or len(password) > MAX_LEN:
+        return None
+    row = con.execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", (email,)).fetchone()
+    good = verify_password(row[2] if row else DUMMY_HASH, password)
+    return row if row and good else None
+
+
+def cookie_secure(env):
+    return env.get("COOKIE_SECURE") == "1"
+
+
 def password_error(password):
     if not isinstance(password, str) or not MIN_LEN <= len(password) <= MAX_LEN:
         return f"password must be {MIN_LEN} to {MAX_LEN} characters"
