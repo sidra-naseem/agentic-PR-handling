@@ -7,7 +7,8 @@ import datetime, json, os, sys
 import requests
 
 MODEL = os.environ.get("REVIEW_MODEL", "claude-haiku-5-5")
-MAX_LINES = 150
+MAX_LINES = 300  # counted code lines; tests, docs and generated SQL are free
+UNCOUNTED = ("tests/", "worker/schema.sql", "worker/seed.sql")
 MAX_DIFF_CHARS = 60_000
 MAX_COMMENTS = 3
 PROTECTED = (".github/", "AGENTS.md", "agents/")
@@ -25,6 +26,12 @@ SCHEMA = {
                                     "body": {"type": "string"}}}},
     },
 }
+
+
+def counted_lines(files):
+    """Changed lines of code: tests, docs and generated SQL are not counted."""
+    return sum(f.get("additions", 0) + f.get("deletions", 0) for f in files
+               if not f["filename"].startswith(UNCOUNTED) and not f["filename"].endswith(".md"))
 
 
 def precheck(files, changed_lines, draft):
@@ -75,7 +82,7 @@ def facts(files, changed_lines, today=None):
     where = "over" if changed_lines > MAX_LINES else "within"
     tests = "yes" if any(n.startswith("tests/") for n in names) else "no"
     return (f"Today: {today.isoformat()}. Changed lines: {changed_lines} (limit {MAX_LINES}, {where} the limit). "
-            f"Files: {shown}. Tests changed: {tests}.")
+            f"Files: {shown}. Tests changed: {tests}. Tests, docs and generated SQL are not counted.")
 
 
 def user_message(title, body, diff, facts_text):
@@ -130,7 +137,7 @@ def main():
     repo, pr, token = os.environ["GITHUB_REPOSITORY"], os.environ["PR_NUMBER"], os.environ["GITHUB_TOKEN"]
     info = gh(f"/repos/{repo}/pulls/{pr}", token).json()
     files = gh(f"/repos/{repo}/pulls/{pr}/files?per_page=100", token).json()
-    lines = info["additions"] + info["deletions"]
+    lines = counted_lines(files)
     result = precheck(files, lines, info["draft"])
     if result is None:
         diff = gh(f"/repos/{repo}/pulls/{pr}", token, headers={"Accept": "application/vnd.github.diff"}).text

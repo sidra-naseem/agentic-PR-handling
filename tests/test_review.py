@@ -120,3 +120,31 @@ def test_ask_model_sends_facts_in_the_request(monkeypatch):
     content = seen["messages"][0]["content"]
     assert "FACTS-123" in content and "DIFF" in content
     assert "<facts>" in seen["system"]
+
+
+def rows(*items):
+    return [{"filename": n, "additions": a, "deletions": d} for n, a, d in items]
+
+
+def test_counted_lines_adds_additions_and_deletions_of_code():
+    assert r.counted_lines(rows(("app.py", 10, 5), ("static/app.js", 3, 2))) == 20
+
+
+def test_counted_lines_ignores_tests_docs_and_generated_sql():
+    files = rows(("app.py", 10, 0), ("tests/test_a.py", 500, 0), ("AUTH.md", 80, 0),
+                 ("worker/schema.sql", 40, 0), ("worker/seed.sql", 40, 0))
+    assert r.counted_lines(files) == 10
+
+
+def test_big_test_file_alone_does_not_escalate():
+    files = rows(("app.py", 20, 0), ("tests/test_a.py", 400, 0))
+    assert r.precheck(files, r.counted_lines(files), False) is None
+
+
+def test_limit_is_300_code_lines():
+    assert r.MAX_LINES == 300
+    assert r.precheck(rows(("app.py", 301, 0)), 301, False)[0] == "ESCALATE"
+
+
+def test_facts_say_what_is_not_counted():
+    assert "not counted" in r.facts(f("app.py"), 5)

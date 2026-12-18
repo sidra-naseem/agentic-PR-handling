@@ -6,7 +6,7 @@ It runs headless Claude Code, so it uses your plan limit; --budget caps each run
 import argparse, datetime, glob, json, os, re, shutil, subprocess, sys
 import requests
 from agents.merge import enable_auto_merge, pr_number, repo_slug, review_and_merge
-from agents.review import MAX_LINES, PROTECTED, needs_tests
+from agents.review import MAX_LINES, PROTECTED, counted_lines, needs_tests
 
 LEDGER = ".agent/ledger.jsonl"
 DAILY_CAP = float(os.environ.get("AGENT_DAILY_USD", "5"))
@@ -63,6 +63,12 @@ def build_cmd(task, budget):
 def changed_files():
     sh("git", "add", "-A")
     return sh("git", "diff", "--cached", "--name-only").stdout.split()
+
+
+def numstat_lines(out):
+    rows = [row.split("\t") for row in out.split("\n") if row]
+    return counted_lines([{"filename": n, "additions": int(a), "deletions": int(d)}
+                          for a, d, n in rows if a.isdigit() and d.isdigit()])
 
 
 def violations(names, lines):
@@ -148,8 +154,7 @@ def main():
         data = {}
     cost = data.get("total_cost_usd", 0)
     names = changed_files()
-    lines = sum(int(x) for row in sh("git", "diff", "--cached", "--numstat").stdout.split("\n") if row
-                for x in row.split("\t")[:2] if x.isdigit())
+    lines = numstat_lines(sh("git", "diff", "--cached", "--numstat").stdout)
     bad = violations(names, lines)
     ok, evidence = checks()
     if not ok:
