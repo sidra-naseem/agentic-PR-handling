@@ -2,6 +2,7 @@
   python scripts/user.py add <email> <customer_id>   user of that customer
   python scripts/user.py add <email> admin           admin (sees every customer)
   python scripts/user.py password <email>            set a new password
+  python scripts/user.py unlock <email>              clear that email's failed-login lock
 Password comes from USER_PASSWORD or a hidden prompt. It is never printed or stored in a file."""
 import getpass, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -10,6 +11,9 @@ import app, auth
 
 
 def main(argv):
+    if len(argv) == 2 and argv[0] == "unlock":
+        auth.unlock(app.DB_PATH, argv[1])
+        return print("unlocked:", argv[1])
     ok = (len(argv) == 3 and argv[0] == "add" and (argv[2] == "admin" or argv[2].isdigit())) or (
         len(argv) == 2 and argv[0] == "password")
     if not ok:

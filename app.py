@@ -103,9 +103,15 @@ def login():
     d = request.get_json(silent=True)
     if not isinstance(d, dict):
         return jsonify(error="JSON object body is required"), 400
+    keys = auth.login_keys(d.get("email"), request.remote_addr or "unknown")
+    wait = auth.blocked_for(db(), keys)
+    if wait:
+        return jsonify(error="too many attempts, try again later"), 429, {"Retry-After": str(wait)}
     user = auth.authenticate(db(), d.get("email"), d.get("password"))
     if not user:
+        auth.record_failure(db(), keys)
         return jsonify(error="invalid email or password"), 401
+    auth.clear_failures(db(), keys[1:])
     session.clear()
     session["uid"], session.permanent = user[0], True
     return jsonify(who(user))
