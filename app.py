@@ -126,7 +126,10 @@ def bulk_delete():
 def estimate():
     """GDS calls = sum((max - min advance days) * #fare types * #return days)."""
     count = lambda s: len([x for x in s.split(",") if x.strip()]) or 1
-    rows = route_rows(request.args["customer_id"], request.args["version"])
+    cid, version = request.args.get("customer_id"), request.args.get("version")
+    if not cid or not version:
+        return jsonify(error="customer_id and version are required"), 400
+    rows = route_rows(cid, version)
     total = sum((r["MaxAdvanceDays"] - r["MinAdvanceDays"]) * count(r["FareTypes"]) * count(r["ReturnDays"]) for r in rows)
     return jsonify(calls=total)
 
