@@ -3,6 +3,7 @@ CREATE TABLE AuthEvents (EventID INTEGER PRIMARY KEY AUTOINCREMENT,
 CREATE TABLE Customers (CustomerID INTEGER PRIMARY KEY AUTOINCREMENT,
                                 CustomerCache TEXT NOT NULL UNIQUE);
 CREATE TABLE Invites (Email TEXT PRIMARY KEY COLLATE NOCASE, CustomerID INTEGER NOT NULL);
+CREATE TABLE ResetTokens (TokenHash TEXT PRIMARY KEY, UserID INTEGER NOT NULL, ExpiresAt TEXT NOT NULL);
 CREATE TABLE Routes (RouteID INTEGER PRIMARY KEY AUTOINCREMENT, Origin TEXT NOT NULL,Destination TEXT NOT NULL,Airlines TEXT NOT NULL,Cabins TEXT NOT NULL,FareTypes TEXT NOT NULL,FlightType INTEGER NOT NULL,RequestedFlightType INTEGER NOT NULL,DayOfWeek TEXT NOT NULL,ReturnDays TEXT NOT NULL,MinAdvanceDays INTEGER NOT NULL,MaxAdvanceDays INTEGER NOT NULL,IncludeSemiDeferredFares INTEGER NOT NULL,IncludeAlternateRoutes INTEGER NOT NULL,IncludeCorporateFares INTEGER NOT NULL,IncludeBaggageOnlyFares INTEGER NOT NULL,IncludeInstantTicketingFares INTEGER NOT NULL,PassengerCountAdult INTEGER NOT NULL,PassengerCountYouth INTEGER NOT NULL,PassengerCountChild INTEGER NOT NULL,PassengerCountInfant INTEGER NOT NULL,IncludeAdditionalFareTypesNDCAPBL INTEGER NOT NULL,IncludeRestrictiveFareTypesNDCAPBL INTEGER NOT NULL,IncludeFlexibleFareTypesNDCAPBL INTEGER NOT NULL,IncludeDeferredFares INTEGER NOT NULL,GdsIds TEXT NOT NULL,InstantSearchEnabled INTEGER NOT NULL,
                              CustomerID INTEGER NOT NULL, SourceSet TEXT NOT NULL,
                              SourceFile TEXT NOT NULL, SourceRow INTEGER NOT NULL);

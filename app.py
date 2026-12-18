@@ -70,6 +70,18 @@ def signup():
     return jsonify(ok=True)
 
 
+@app.post("/api/reset")
+def reset():
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict):
+        return jsonify(error="JSON object body is required"), 400
+    try:
+        auth.reset_password(db(), d.get("email"), d.get("token"), d.get("password"))
+    except auth.AuthError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True)
+
+
 @app.get("/api/columns")
 def columns():
     return jsonify(COLS)

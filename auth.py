@@ -1,8 +1,9 @@
 """Accounts: password hashing, input rules, auth tables, admin creation. No Flask here."""
-import re, sqlite3
+import datetime, hashlib, re, secrets, sqlite3
 from werkzeug.security import check_password_hash, generate_password_hash
 
 MIN_LEN, MAX_LEN = 12, 128
+RESET_HOURS = 1
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS Users (UserID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -10,6 +11,7 @@ CREATE TABLE IF NOT EXISTS Users (UserID INTEGER PRIMARY KEY AUTOINCREMENT,
     CreatedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, IsAdmin INTEGER NOT NULL DEFAULT 0, CustomerID INTEGER);
 CREATE TABLE IF NOT EXISTS AuthEvents (EventID INTEGER PRIMARY KEY AUTOINCREMENT,
     At TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, Email TEXT, IP TEXT, Event TEXT NOT NULL, Outcome TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS ResetTokens (TokenHash TEXT PRIMARY KEY, UserID INTEGER NOT NULL, ExpiresAt TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS Invites (Email TEXT PRIMARY KEY COLLATE NOCASE, CustomerID INTEGER NOT NULL);
 """
 
@@ -23,6 +25,10 @@ class NotInvited(AuthError):
 
 
 class Duplicate(AuthError):
+    pass
+
+
+class BadToken(AuthError):
     pass
 
 
@@ -99,6 +105,49 @@ def add_invite(path, email, customer_id):
         raise AuthError("invite already exists") from None
     finally:
         con.close()
+
+
+def _now():
+    return datetime.datetime.now(datetime.timezone.utc)
+
+
+def _digest(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def issue_reset(path, email):
+    """One-time token (valid 1 hour) for the admin to hand to a user. Only its hash is stored."""
+    token = secrets.token_urlsafe(32)
+    con = sqlite3.connect(path)
+    try:
+        migrate(con)
+        user = con.execute("SELECT UserID FROM Users WHERE Email=?", (email,)).fetchone()
+        if not user:
+            raise AuthError("no such user")
+        con.execute("DELETE FROM ResetTokens WHERE UserID=?", user)
+        expires = (_now() + datetime.timedelta(hours=RESET_HOURS)).isoformat()
+        con.execute("INSERT INTO ResetTokens(TokenHash, UserID, ExpiresAt) VALUES (?, ?, ?)", (_digest(token), user[0], expires))
+        con.commit()
+    finally:
+        con.close()
+    return token
+
+
+def reset_password(con, email, token, password):
+    """Set a new password with a valid token. Every token failure gives the same BadToken."""
+    problem = password_error(password)
+    if problem:
+        raise AuthError(problem)
+    if not isinstance(email, str) or not isinstance(token, str):
+        raise BadToken("invalid or expired token")
+    row = con.execute("SELECT u.UserID FROM ResetTokens t JOIN Users u ON u.UserID = t.UserID"
+                      " WHERE t.TokenHash=? AND u.Email=? AND t.ExpiresAt>?",
+                      (_digest(token), email, _now().isoformat())).fetchone()
+    if not row:
+        raise BadToken("invalid or expired token")
+    con.execute("UPDATE Users SET PasswordHash=? WHERE UserID=?", (hash_password(password), row[0]))
+    con.execute("DELETE FROM ResetTokens WHERE UserID=?", row)
+    con.commit()
 
 
 def create_user(con, email, password):
