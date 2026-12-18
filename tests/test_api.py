@@ -58,6 +58,11 @@ def test_estimate(client):
     assert client.get(f"/api/estimate?{Q}").json == {"calls": 70}
 
 
+def test_estimate_no_routes(client):
+    res = client.get("/api/estimate?customer_id=2&version=updated")
+    assert res.json == {"calls": 0}
+
+
 def test_export_csv(client):
     lines = client.get(f"/api/export?{Q}").data.decode().splitlines()
     assert lines[0].startswith("Origin,Destination") and len(lines) == 3
