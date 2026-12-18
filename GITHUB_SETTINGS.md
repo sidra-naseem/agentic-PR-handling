@@ -31,6 +31,25 @@ Repo: `sidra-naseem/agentic-PR-handling` (public). Settings below are what is co
 ## Actions workflow permissions (Settings -> Actions -> General)
 Only needed if the merge step moves into a workflow: read and write permissions, and "Allow GitHub Actions to create and approve pull requests". Not needed for the current plan (auto-merge is enabled from `agents/run.py`).
 
+## Before merging a protected-path PR by hand
+`agent-review` escalates (red) on any PR touching `.github/`, `agents/` or `AGENTS.md`. Auto-merge never completes for these; a human merges with the admin bypass. Check first:
+1. `tests` is green. `agent-review` will be red, but `tests` must pass.
+2. The diff matches the description. It should touch only what the PR says.
+3. Check names are unchanged. If the `agent-review` or `tests` job is renamed, the ruleset waits forever for the old name.
+4. In `.github/`:
+   - `permissions` is not widened, and no new secrets are used.
+   - `review.yml` still checks out the base commit, not the PR head.
+   - The trigger isn't changed to `pull_request_target`.
+   - Timeouts are still there.
+5. In `agents/review.py`: `PROTECTED`, `MAX_LINES` and the tests-required rule aren't loosened. Model output must still be treated as untrusted.
+6. In `agents/run.py`: the allowed and denied tools, the budget caps and the protected-path rejection are intact.
+7. In `agents/merge.py` and the auto-merge guard: it still refuses unless `main` requires both checks, and it never merges without a `y`.
+8. `AGENTS.md`: no rule is weakened.
+9. No secrets or tokens appear in the diff.
+10. Tests are added for the change.
+
+The red `agent-review` on such a PR stays red: approving or re-running does not change it. It is not required after the merge, and the next PR gets fresh checks.
+
 ## How a PR flows
 1. `python -m agents.run "<task>" --push` opens a PR from `agent/<slug>`.
 2. `tests` and `agent-review` run. The reviewer only approves small, non-protected changes with tests.
