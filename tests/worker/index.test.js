@@ -101,3 +101,99 @@ test("POST /api/columns returns 501", async () => {
   const res = await worker.fetch(new Request("http://x/api/columns", { method: "POST" }), {});
   assert.equal(res.status, 501);
 });
+
+// Write endpoints. opts: fail (Error to throw), changes (rows affected), lastId.
+const writeDB = ({ fail, changes = 1, lastId = 5 } = {}) => {
+  const db = { calls: [] };
+  const check = () => { if (fail) throw fail; };
+  db.prepare = (sql) => {
+    const stmt = { sql, args: [] };
+    stmt.bind = (...args) => {
+      stmt.args = args;
+      return stmt;
+    };
+    stmt.run = async () => {
+      check();
+      db.calls.push(stmt);
+      return { meta: { changes, last_row_id: lastId } };
+    };
+    return stmt;
+  };
+  return db;
+};
+
+const send = (method, path, body, env) => {
+  const init = { method };
+  if (body !== undefined) init.body = typeof body === "string" ? body : JSON.stringify(body);
+  return worker.fetch(new Request("http://x" + path, init), env);
+};
+const unique = () => new Error("D1_ERROR: UNIQUE constraint failed: Customers.CustomerCache");
+
+test("POST /api/customers inserts a trimmed name and returns the new id", async () => {
+  const db = writeDB({ lastId: 9 });
+  const res = await send("POST", "/api/customers", { name: "  acme  " }, { DB: db });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { id: 9 });
+  assert.match(db.calls[0].sql, /INSERT INTO Customers \(CustomerCache\) VALUES \(\?\)/);
+  assert.deepEqual(db.calls[0].args, ["acme"]);
+});
+
+test("customer writes reject a bad body with 400", async () => {
+  const long = "x".repeat(101);
+  const bodies = ["not json", "[]", "null", "5", {}, { name: 5 }, { name: "   " }, { name: long }];
+  for (const method of ["POST", "PUT"]) {
+    const path = method === "POST" ? "/api/customers" : "/api/customers/3";
+    for (const body of bodies) {
+      const db = writeDB();
+      const res = await send(method, path, body, { DB: db });
+      assert.equal(res.status, 400);
+      assert.equal(typeof (await res.json()).error, "string");
+      assert.equal(db.calls.length, 0);
+    }
+  }
+  const ok = await send("POST", "/api/customers", { name: "x".repeat(100) }, { DB: writeDB() });
+  assert.equal(ok.status, 200);
+});
+
+test("PUT rejects a bad id with 400", async () => {
+  for (const id of ["0", "-1", "abc", "1.5", "1e2"]) {
+    const db = writeDB();
+    const res = await send("PUT", "/api/customers/" + id, { name: "a" }, { DB: db });
+    assert.equal(res.status, 400);
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test("PUT /api/customers/<id> renames with bound params", async () => {
+  const db = writeDB();
+  const res = await send("PUT", "/api/customers/3", { name: "new" }, { DB: db });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+  assert.match(db.calls[0].sql, /UPDATE Customers SET CustomerCache=\? WHERE CustomerID=\?/);
+  assert.deepEqual(db.calls[0].args, ["new", 3]);
+});
+
+test("PUT of a missing customer returns 404", async () => {
+  const res = await send("PUT", "/api/customers/3", { name: "n" }, { DB: writeDB({ changes: 0 }) });
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: "customer not found" });
+});
+
+test("POST and PUT with a duplicate name return 409", async () => {
+  const cases = [["POST", "/api/customers"], ["PUT", "/api/customers/3"]];
+  for (const [method, path] of cases) {
+    const res = await send(method, path, { name: "dup" }, { DB: writeDB({ fail: unique() }) });
+    assert.equal(res.status, 409);
+    assert.deepEqual(await res.json(), { error: "customer already exists" });
+  }
+});
+
+test("customer writes map other DB failures to 503", async () => {
+  const cases = [["POST", "/api/customers"], ["PUT", "/api/customers/3"]];
+  for (const [method, path] of cases) {
+    const env = { DB: writeDB({ fail: new Error("boom") }) };
+    const res = await send(method, path, { name: "a" }, env);
+    assert.equal(res.status, 503);
+    assert.deepEqual(await res.json(), { error: "database unavailable" });
+  }
+});
