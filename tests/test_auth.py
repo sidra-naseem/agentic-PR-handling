@@ -48,7 +48,7 @@ def test_email_error_rejects_invalid(email):
 def test_seeded_db_has_the_auth_tables(client):
     import sqlite3, app
     names = {r[0] for r in sqlite3.connect(app.DB_PATH).execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert {"Users", "AuthEvents", "UserCustomers"} <= names
+    assert {"Users", "AuthEvents", "Invites"} <= names
 
 
 def test_user_email_is_unique_ignoring_case(client):

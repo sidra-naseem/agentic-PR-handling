@@ -13,6 +13,7 @@ COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType"
 STR_COLS = {"Origin", "Destination", "Airlines", "Cabins", "FareTypes", "DayOfWeek", "ReturnDays", "GdsIds"}
 
 app = Flask(__name__, static_folder="static", static_url_path="")
+app.config["MAX_CONTENT_LENGTH"] = 1_000_000
 INSERT = f"INSERT INTO Routes ({','.join(COLS)},CustomerID,SourceSet,SourceFile,SourceRow) VALUES ({','.join('?' * (len(COLS) + 4))})"
 UPDATE = f"UPDATE Routes SET {','.join(c + '=?' for c in COLS)} WHERE RouteID=?"
 
@@ -51,6 +52,22 @@ def route_rows(cid, version):
 @app.get("/")
 def index():
     return app.send_static_file("index.html")
+
+
+@app.post("/api/signup")
+def signup():
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict):
+        return jsonify(error="JSON object body is required"), 400
+    try:
+        auth.create_user(db(), d.get("email"), d.get("password"))
+    except auth.NotInvited as e:
+        return jsonify(error=str(e)), 403
+    except auth.Duplicate as e:
+        return jsonify(error=str(e)), 409
+    except auth.AuthError as e:
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True)
 
 
 @app.get("/api/columns")
@@ -150,4 +167,5 @@ def debug_enabled():
 
 if __name__ == "__main__":
     app.secret_key = auth.require_secret(os.environ)
+    auth.migrate(sqlite3.connect(DB_PATH))
     app.run(debug=debug_enabled())
