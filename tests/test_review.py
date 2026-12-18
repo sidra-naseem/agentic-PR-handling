@@ -48,15 +48,15 @@ def test_parse_good_and_bad_output():
 def test_parse_limits_comments():
     many = [{"path": "a", "line": 1, "body": "b"}] * 50
     out = r.parse('{"verdict":"APPROVE","summary":"s","comments":%s}' % str(many).replace("'", '"'))
-    assert len(out["comments"]) == 10
+    assert len(out["comments"]) == 3 == r.MAX_COMMENTS
 
 
 import importlib
 
 
-def test_default_review_model_is_sonnet(monkeypatch):
+def test_default_review_model_is_haiku(monkeypatch):
     monkeypatch.delenv("REVIEW_MODEL", raising=False)
-    assert importlib.reload(r).MODEL == "claude-sonnet-5-5"
+    assert importlib.reload(r).MODEL == "claude-haiku-5-5"
 
 
 def test_review_model_env_override(monkeypatch):
@@ -94,6 +94,13 @@ def test_user_message_puts_facts_before_the_diff():
 def test_system_prompt_forbids_invented_rules_and_trusts_facts():
     p = r.system_prompt()
     assert "do not invent" in p.lower() and "<facts>" in p
+
+
+def test_system_prompt_has_the_haiku_guidance():
+    p = r.system_prompt()
+    for phrase in ("Approve by default", "concrete defect", "only on changed lines", "deliberate faults",
+                   "style, naming or hypothetical", "at most 3 comments", "Trust <facts>"):
+        assert phrase in p
 
 
 def test_ask_model_sends_facts_in_the_request(monkeypatch):
