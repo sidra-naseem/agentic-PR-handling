@@ -12,4 +12,8 @@ tr:nth-child(odd) td { background: #f7f0dc; }
 #routeForm label { display: flex; flex-direction: column; font-size: 12px; }
 #routeForm .actions { grid-column: span 2; display: flex; gap: 8px; justify-content: flex-end; }
 li { margin: 6px 0; }
+nav { display: flex; gap: 10px; align-items: center; }
+#loginForm { display: grid; gap: 10px; max-width: 320px; }
+#loginForm label { display: flex; flex-direction: column; font-size: 13px; }
+#loginError { color: #a00; min-height: 1.2em; }
 h1 { color: #005000; }

@@ -6,12 +6,25 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <nav>
+  <section id="login" hidden>
+    <h1>Sign in</h1>
+    <form id="loginForm">
+      <label>Email <input name="email" type="email" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button id="loginButton">Sign in</button>
+      <p id="loginError" role="alert"></p>
+    </form>
+  </section>
+
+  <nav hidden>
     <button onclick="show('view')">Customer View</button>
-    <button onclick="show('mgmt')">Customer Management</button>
+    <button id="mgmtTab" onclick="show('mgmt')">Customer Management</button>
+    <span class="spacer"></span>
+    <span id="who"></span>
+    <button id="logout">Log out</button>
   </nav>
 
-  <section id="view">
+  <section id="view" hidden>
     <h1>Customer View</h1>
     <div class="bar">
       <label>Select Customer: <select id="customer"></select></label>
