@@ -56,6 +56,10 @@ def index():
     return app.send_static_file("index.html")
 
 
+def audit(event, outcome, email):
+    auth.audit(db(), event, outcome, email, request.remote_addr)
+
+
 def who(row):
     return {"email": row[1], "isAdmin": bool(row[3]), "customerId": row[4]}
 
@@ -106,12 +110,15 @@ def login():
     keys = auth.login_keys(d.get("email"), request.remote_addr or "unknown")
     wait = auth.blocked_for(db(), keys)
     if wait:
+        audit("login", "blocked", d.get("email"))
         return jsonify(error="too many attempts, try again later"), 429, {"Retry-After": str(wait)}
     user = auth.authenticate(db(), d.get("email"), d.get("password"))
     if not user:
         auth.record_failure(db(), keys)
+        audit("login", "failed", d.get("email"))
         return jsonify(error="invalid email or password"), 401
     auth.clear_failures(db(), keys[1:])
+    audit("login", "ok", user[1])
     session.clear()
     session["uid"], session.permanent = user[0], True
     return jsonify(who(user))
@@ -121,6 +128,8 @@ def login():
 def logout():
     if not request.is_json:
         return jsonify(error="JSON content type is required"), 415
+    user = current_user()
+    audit("logout", "ok", user[1] if user else None)
     session.clear()
     return jsonify(ok=True)
 
@@ -139,11 +148,15 @@ def signup():
     try:
         auth.create_user(db(), d.get("email"), d.get("password"))
     except auth.NotInvited as e:
+        audit("signup", "not_invited", d.get("email"))
         return jsonify(error=str(e)), 403
     except auth.Duplicate as e:
+        audit("signup", "duplicate", d.get("email"))
         return jsonify(error=str(e)), 409
     except auth.AuthError as e:
+        audit("signup", "invalid", d.get("email"))
         return jsonify(error=str(e)), 400
+    audit("signup", "ok", d.get("email"))
     return jsonify(ok=True)
 
 
@@ -155,7 +168,9 @@ def reset():
     try:
         auth.reset_password(db(), d.get("email"), d.get("token"), d.get("password"))
     except auth.AuthError as e:
+        audit("reset", "failed", d.get("email"))
         return jsonify(error=str(e)), 400
+    audit("reset", "ok", d.get("email"))
     return jsonify(ok=True)
 
 

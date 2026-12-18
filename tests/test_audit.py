@@ -1,0 +1,103 @@
+import logging, sqlite3
+import pytest
+import app as app_module
+import auth
+
+PW = "made-up user passphrase"
+
+
+def events():
+    con = sqlite3.connect(app_module.DB_PATH)
+    con.row_factory = sqlite3.Row
+    return [dict(r) for r in con.execute("SELECT * FROM AuthEvents ORDER BY EventID")]
+
+
+@pytest.fixture
+def users(client):
+    auth.add_user(app_module.DB_PATH, "ann@example.com", PW, 1)
+
+
+def last():
+    return events()[-1]
+
+
+def login(client, email="ann@example.com", password=PW):
+    return client.post("/api/login", json={"email": email, "password": password})
+
+
+def test_login_success_and_failure_write_one_row_each(client, users):
+    login(client, password="wrong passphrase!")
+    login(client)
+    rows = events()
+    assert [(r["Event"], r["Outcome"], r["Email"]) for r in rows] == [
+        ("login", "failed", "ann@example.com"), ("login", "ok", "ann@example.com")]
+    assert rows[0]["IP"] == "127.0.0.1" and rows[0]["At"]
+
+
+def test_blocked_login_is_recorded(client, users):
+    for _ in range(5):
+        login(client, password="wrong passphrase!")
+    login(client)
+    assert [r["Outcome"] for r in events()] == ["failed"] * 5 + ["blocked"]
+
+
+def test_logout_records_who_logged_out(client, users):
+    login(client)
+    client.post("/api/logout", json={})
+    assert (last()["Event"], last()["Outcome"], last()["Email"]) == ("logout", "ok", "ann@example.com")
+    client.post("/api/logout", json={})
+    assert last()["Email"] is None and len(events()) == 3
+
+
+def test_signup_outcomes_are_recorded(client):
+    auth.add_invite(app_module.DB_PATH, "new@example.com", 1)
+    for body, outcome in (({"email": "new@example.com", "password": "short"}, "invalid"),
+                          ({"email": "nobody@example.com", "password": PW}, "not_invited"),
+                          ({"email": "new@example.com", "password": PW}, "ok"),
+                          ({"email": "new@example.com", "password": PW}, "duplicate")):
+        client.post("/api/signup", json=body)
+        assert (last()["Event"], last()["Outcome"]) == ("signup", outcome)
+    assert len(events()) == 4
+
+
+def test_reset_outcomes_are_recorded(client, users):
+    token = auth.issue_reset(app_module.DB_PATH, "ann@example.com")
+    client.post("/api/reset", json={"email": "ann@example.com", "token": "x" * 43, "password": PW})
+    assert (last()["Event"], last()["Outcome"]) == ("reset", "failed")
+    client.post("/api/reset", json={"email": "ann@example.com", "token": token, "password": PW})
+    assert (last()["Event"], last()["Outcome"]) == ("reset", "ok")
+
+
+def test_no_password_or_token_or_hash_is_ever_stored(client, users):
+    secret = "a distinctive secret guess 9137"
+    login(client, password=secret)
+    client.post("/api/signup", json={"email": "ann@example.com", "password": secret})
+    token = auth.issue_reset(app_module.DB_PATH, "ann@example.com")
+    client.post("/api/reset", json={"email": "ann@example.com", "token": token, "password": secret})
+    con = sqlite3.connect(app_module.DB_PATH)
+    dump = str(con.execute("SELECT * FROM AuthEvents").fetchall())
+    assert secret not in dump and token not in dump and "scrypt" not in dump
+
+
+def test_nothing_secret_goes_to_the_log(client, users, caplog):
+    secret = "a distinctive secret guess 9137"
+    with caplog.at_level(logging.INFO):
+        login(client, password=secret)
+    assert secret not in caplog.text and "login" in caplog.text
+
+
+def test_odd_input_is_stored_safely_and_bounded(client, users):
+    login(client, email="x'); DROP TABLE Users;--" + "a" * 1000)
+    login(client, email=12345)
+    rows = events()
+    assert len(rows[0]["Email"]) <= 254 and rows[1]["Email"] is None
+    assert sqlite3.connect(app_module.DB_PATH).execute("SELECT COUNT(*) FROM Users").fetchone()[0] == 1
+
+
+def test_a_storage_failure_does_not_break_login_or_signup(client, users):
+    con = sqlite3.connect(app_module.DB_PATH)
+    con.execute("DROP TABLE AuthEvents")
+    con.commit()
+    assert login(client).status_code == 200
+    assert login(client, password="wrong passphrase!").status_code == 401
+    assert client.post("/api/logout", json={}).status_code == 200

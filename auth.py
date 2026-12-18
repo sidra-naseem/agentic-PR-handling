@@ -1,5 +1,5 @@
 """Accounts: password hashing, input rules, auth tables, admin creation. No Flask here."""
-import datetime, hashlib, math, re, secrets, sqlite3, time
+import datetime, hashlib, logging, math, re, secrets, sqlite3, time
 from werkzeug.security import check_password_hash, generate_password_hash
 
 MIN_LEN, MAX_LEN = 12, 128
@@ -16,6 +16,20 @@ CREATE TABLE IF NOT EXISTS ResetTokens (TokenHash TEXT PRIMARY KEY, UserID INTEG
 CREATE TABLE IF NOT EXISTS LoginFailures (Key TEXT NOT NULL, At REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS Invites (Email TEXT PRIMARY KEY COLLATE NOCASE, CustomerID INTEGER NOT NULL);
 """
+
+
+log = logging.getLogger("auth")
+
+
+def audit(con, event, outcome, email=None, ip=None):
+    """Record one auth event. Never stores secrets, and a storage failure never breaks the caller."""
+    email = email.strip()[:254] if isinstance(email, str) else None
+    log.info("auth event=%s outcome=%s ip=%s", event, outcome, ip)
+    try:
+        con.execute("INSERT INTO AuthEvents(Email, IP, Event, Outcome) VALUES (?, ?, ?, ?)", (email, ip, event, outcome))
+        con.commit()
+    except sqlite3.Error:
+        log.warning("auth audit write failed for event=%s", event)
 
 
 class AuthError(ValueError):
