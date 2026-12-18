@@ -90,6 +90,37 @@ def make_admin(path, email, password):
         con.close()
 
 
+def add_user(path, email, password, customer_id):
+    """Create a non-admin user of one customer, with a password set by the admin."""
+    con = sqlite3.connect(path)
+    try:
+        migrate(con)
+        if not con.execute("SELECT 1 FROM Customers WHERE CustomerID=?", (customer_id,)).fetchone():
+            raise AuthError("unknown customer")
+        insert_user(con, email, password, 0, customer_id)
+        con.commit()
+    finally:
+        con.close()
+
+
+def set_password(path, email, password):
+    """Set a user's password directly (admin, local) and drop any pending reset tokens."""
+    problem = password_error(password)
+    if problem:
+        raise AuthError(problem)
+    con = sqlite3.connect(path)
+    try:
+        migrate(con)
+        user = con.execute("SELECT UserID FROM Users WHERE Email=?", (email,)).fetchone()
+        if not user:
+            raise AuthError("no such user")
+        con.execute("UPDATE Users SET PasswordHash=? WHERE UserID=?", (hash_password(password), user[0]))
+        con.execute("DELETE FROM ResetTokens WHERE UserID=?", user)
+        con.commit()
+    finally:
+        con.close()
+
+
 def add_invite(path, email, customer_id):
     """Allow one email to sign up as a user of one customer."""
     if email_error(email):
