@@ -63,6 +63,13 @@ def test_estimate_no_routes(client):
     assert res.json == {"calls": 0}
 
 
+@pytest.mark.parametrize("qs", ["", "customer_id=1", "version=updated"])
+def test_estimate_missing_param(client, qs):
+    res = client.get(f"/api/estimate?{qs}")
+    assert res.status_code == 400
+    assert "error" in res.json
+
+
 def test_export_csv(client):
     lines = client.get(f"/api/export?{Q}").data.decode().splitlines()
     assert lines[0].startswith("Origin,Destination") and len(lines) == 3
