@@ -104,7 +104,7 @@ test("POST /api/columns returns 501", async () => {
 
 // Write endpoints. opts: fail (Error to throw), changes (rows affected), lastId.
 const writeDB = ({ fail, changes = 1, lastId = 5 } = {}) => {
-  const db = { calls: [] };
+  const db = { calls: [], batches: [] };
   const check = () => { if (fail) throw fail; };
   db.prepare = (sql) => {
     const stmt = { sql, args: [] };
@@ -118,6 +118,11 @@ const writeDB = ({ fail, changes = 1, lastId = 5 } = {}) => {
       return { meta: { changes, last_row_id: lastId } };
     };
     return stmt;
+  };
+  db.batch = async (stmts) => {
+    check();
+    db.batches.push(stmts);
+    return stmts.map(() => ({ meta: { changes, last_row_id: lastId } }));
   };
   return db;
 };
@@ -155,13 +160,34 @@ test("customer writes reject a bad body with 400", async () => {
   assert.equal(ok.status, 200);
 });
 
-test("PUT rejects a bad id with 400", async () => {
-  for (const id of ["0", "-1", "abc", "1.5", "1e2"]) {
-    const db = writeDB();
-    const res = await send("PUT", "/api/customers/" + id, { name: "a" }, { DB: db });
-    assert.equal(res.status, 400);
-    assert.equal(db.calls.length, 0);
+test("PUT and DELETE reject a bad id with 400", async () => {
+  for (const method of ["PUT", "DELETE"]) {
+    for (const id of ["0", "-1", "abc", "1.5", "1e2"]) {
+      const db = writeDB();
+      const res = await send(method, "/api/customers/" + id, { name: "a" }, { DB: db });
+      assert.equal(res.status, 400);
+      assert.equal(db.calls.length + db.batches.length, 0);
+    }
   }
+});
+
+test("DELETE sends routes then customer in one batch", async () => {
+  const db = writeDB();
+  const res = await send("DELETE", "/api/customers/4", undefined, { DB: db });
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+  assert.equal(db.batches.length, 1);
+  const [routes, cust] = db.batches[0];
+  assert.match(routes.sql, /DELETE FROM Routes WHERE CustomerID=\?/);
+  assert.match(cust.sql, /DELETE FROM Customers WHERE CustomerID=\?/);
+  assert.deepEqual(routes.args, [4]);
+  assert.deepEqual(cust.args, [4]);
+});
+
+test("DELETE of a missing customer returns 404", async () => {
+  const res = await send("DELETE", "/api/customers/4", undefined, { DB: writeDB({ changes: 0 }) });
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: "customer not found" });
 });
 
 test("PUT /api/customers/<id> renames with bound params", async () => {
@@ -189,7 +215,7 @@ test("POST and PUT with a duplicate name return 409", async () => {
 });
 
 test("customer writes map other DB failures to 503", async () => {
-  const cases = [["POST", "/api/customers"], ["PUT", "/api/customers/3"]];
+  const cases = [["POST", "/api/customers"], ["PUT", "/api/customers/3"], ["DELETE", "/api/customers/3"]];
   for (const [method, path] of cases) {
     const env = { DB: writeDB({ fail: new Error("boom") }) };
     const res = await send(method, path, { name: "a" }, env);

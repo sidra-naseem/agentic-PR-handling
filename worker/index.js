@@ -86,14 +86,25 @@ async function renameCustomer(request, env, id) {
   });
 }
 
+async function deleteCustomer(env, id) {
+  return write(async () => {
+    const [, cust] = await env.DB.batch([
+      env.DB.prepare("DELETE FROM Routes WHERE CustomerID=?").bind(id),
+      env.DB.prepare("DELETE FROM Customers WHERE CustomerID=?").bind(id),
+    ]);
+    return cust.meta.changes ? json({ ok: true }) : notFound();
+  });
+}
+
 export default {
   async fetch(request, env) {
     const { pathname, searchParams } = new URL(request.url);
     if (request.method === "POST" && pathname === "/api/customers") return addCustomer(request, env);
     const m = pathname.match(/^\/api\/customers\/([^/]+)$/);
-    if (m && request.method === "PUT") {
+    if (m && ["PUT", "DELETE"].includes(request.method)) {
       if (!/^[1-9]\d*$/.test(m[1])) return bad("id must be a positive integer");
-      return renameCustomer(request, env, Number(m[1]));
+      const id = Number(m[1]);
+      return request.method === "PUT" ? renameCustomer(request, env, id) : deleteCustomer(env, id);
     }
     if (request.method === "GET" && pathname === "/api/columns") return json(COLS);
     if (request.method === "GET" && pathname === "/api/versions") return versions(env);
