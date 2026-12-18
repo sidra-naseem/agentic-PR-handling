@@ -1,0 +1,30 @@
+name: tests
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Newer commits cancel older runs.
+concurrency:
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# No secrets are used: the PR's own code runs here, so keep it read-only.
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - run: python scripts/smoke.py
+      - run: node --test tests/worker/*.test.js
