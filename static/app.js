@@ -1,6 +1,9 @@
 const $ = id => document.getElementById(id);
 const api = (url, method = "GET", body) =>
-  fetch("/api/" + url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(r => r.json());
+  fetch("/api/" + url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(r => {
+    if (r.status === 401 && url !== "login") { showLogin(); throw new Error("login required"); }
+    return r.json();
+  });
 let cols = [], rows = [], filters = {};
 const cid = () => $("customer").value;
 const ver = () => $("version").value;
@@ -14,6 +17,7 @@ function show(id) {
 
 async function loadCustomers() {
   const list = await api("customers");
+  if (!list.length) $("table").textContent = "No customers available for this account.";
   const keep = cid();
   opts($("customer"), list, c => c.CustomerID, c => c.CustomerCache);
   if (keep) $("customer").value = keep;
@@ -84,10 +88,41 @@ const renameCustomer = async id => {
 };
 const deleteCustomer = async id => confirm("Delete customer and all its routes?") && (await api("customers/" + id, "DELETE"), loadCustomers());
 
-(async () => {
+function showLogin() {
+  document.querySelector("nav").hidden = true;
+  $("view").hidden = $("mgmt").hidden = true;
+  $("login").hidden = false;
+}
+
+$("loginForm").onsubmit = async e => {
+  e.preventDefault();
+  const f = e.target;
+  $("loginButton").disabled = true;
+  $("loginError").textContent = "Signing in...";
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: f.email.value, password: f.password.value }) });
+    if (r.ok) return location.reload();
+    $("loginError").textContent = r.status === 401 ? "Invalid email or password." : "Could not sign in. Try again.";
+  } catch (err) {
+    $("loginError").textContent = "Could not sign in. Try again.";
+  }
+  f.password.value = "";
+  $("loginButton").disabled = false;
+};
+
+$("logout").onclick = async () => { await fetch("/api/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); location.reload(); };
+
+async function start(me) {
+  document.querySelector("nav").hidden = false;
+  $("view").hidden = false;
+  $("who").textContent = me.email;
+  $("mgmtTab").hidden = !me.isAdmin;
   cols = await api("columns");
   const versions = await api("versions");
   opts($("version"), versions, v => v, v => v);
   $("version").value = versions.includes("updated") ? "updated" : versions[0];
   loadCustomers();
-})();
+}
+
+fetch("/api/me").then(r => r.ok ? r.json().then(start) : showLogin());
