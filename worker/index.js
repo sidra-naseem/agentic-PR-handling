@@ -110,28 +110,45 @@ function cookieValue(request, name) {
   return m ? m[1] : null;
 }
 
+const SECURITY_HEADERS = {
+  // 'unsafe-inline': the UI still uses inline onclick handlers and style attributes.
+  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; " +
+    "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
+};
+
+async function handle(request, env) {
+  const { pathname, searchParams } = new URL(request.url);
+  const key = `${request.method} ${pathname}`;
+  if (key === "POST /api/login") return login(request, env);
+  const s = await readSession(env.SESSION_SECRET, cookieValue(request, "session"));
+  if (key === "POST /api/logout") return logout(request, env, s);
+  if (!s) return json({ error: "login required" }, 401);
+  if (key === "GET /api/me") return json(who(s));
+  const isCustomerWrite = pathname === "/api/customers" || /^\/api\/customers\/[^/]+$/.test(pathname);
+  if (isCustomerWrite && request.method !== "GET" && !s.admin) return json({ error: "admin only" }, 403);
+  if (request.method === "POST" && pathname === "/api/customers") return addCustomer(request, env);
+  const m = pathname.match(/^\/api\/customers\/([^/]+)$/);
+  if (m && ["PUT", "DELETE"].includes(request.method)) {
+    if (!/^[1-9]\d*$/.test(m[1])) return bad("id must be a positive integer");
+    const id = Number(m[1]);
+    return request.method === "PUT" ? renameCustomer(request, env, id) : deleteCustomer(env, id);
+  }
+  if (request.method === "GET" && pathname === "/api/columns") return json(COLS);
+  if (request.method === "GET" && pathname === "/api/versions") return versions(env, s);
+  if (request.method === "GET" && pathname === "/api/customers") return customers(env, s);
+  if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams, s);
+  return json({ error: "not implemented" }, 501);
+}
+
 export default {
   async fetch(request, env) {
-    const { pathname, searchParams } = new URL(request.url);
-    const key = `${request.method} ${pathname}`;
-    if (key === "POST /api/login") return login(request, env);
-    const s = await readSession(env.SESSION_SECRET, cookieValue(request, "session"));
-    if (key === "POST /api/logout") return logout(request, env, s);
-    if (!s) return json({ error: "login required" }, 401);
-    if (key === "GET /api/me") return json(who(s));
-    const isCustomerWrite = pathname === "/api/customers" || /^\/api\/customers\/[^/]+$/.test(pathname);
-    if (isCustomerWrite && request.method !== "GET" && !s.admin) return json({ error: "admin only" }, 403);
-    if (request.method === "POST" && pathname === "/api/customers") return addCustomer(request, env);
-    const m = pathname.match(/^\/api\/customers\/([^/]+)$/);
-    if (m && ["PUT", "DELETE"].includes(request.method)) {
-      if (!/^[1-9]\d*$/.test(m[1])) return bad("id must be a positive integer");
-      const id = Number(m[1]);
-      return request.method === "PUT" ? renameCustomer(request, env, id) : deleteCustomer(env, id);
-    }
-    if (request.method === "GET" && pathname === "/api/columns") return json(COLS);
-    if (request.method === "GET" && pathname === "/api/versions") return versions(env, s);
-    if (request.method === "GET" && pathname === "/api/customers") return customers(env, s);
-    if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams, s);
-    return json({ error: "not implemented" }, 501);
+    const res = await handle(request, env);
+    const out = new Response(res.body, res);
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+    return out;
   },
 };
