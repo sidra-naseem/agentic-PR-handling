@@ -70,6 +70,23 @@ def current_user():
     return row
 
 
+SECURITY_HEADERS = {
+    # 'unsafe-inline' scripts/styles: the UI still uses inline onclick handlers and style attributes.
+    "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                               "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "geolocation=(), camera=(), microphone=()",
+}
+
+
+@app.after_request
+def add_security_headers(resp):
+    resp.headers.update(SECURITY_HEADERS)
+    return resp
+
+
 PUBLIC = {"/api/login", "/api/logout", "/api/signup", "/api/reset", "/api/me"}
 
 
