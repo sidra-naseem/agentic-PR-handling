@@ -1,7 +1,7 @@
 """Minimal cache-management API + static UI, backed by cache_data.db."""
-import csv, io, os, sqlite3
+import csv, datetime, io, os, sqlite3
 import auth
-from flask import Flask, Response, g, jsonify, request
+from flask import Flask, Response, g, jsonify, request, session
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache_data.db")
 COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType", "RequestedFlightType",
@@ -13,7 +13,9 @@ COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType"
 STR_COLS = {"Origin", "Destination", "Airlines", "Cabins", "FareTypes", "DayOfWeek", "ReturnDays", "GdsIds"}
 
 app = Flask(__name__, static_folder="static", static_url_path="")
-app.config["MAX_CONTENT_LENGTH"] = 1_000_000
+app.config.update(MAX_CONTENT_LENGTH=1_000_000, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                  SESSION_COOKIE_SECURE=auth.cookie_secure(os.environ),
+                  PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=8))
 INSERT = f"INSERT INTO Routes ({','.join(COLS)},CustomerID,SourceSet,SourceFile,SourceRow) VALUES ({','.join('?' * (len(COLS) + 4))})"
 UPDATE = f"UPDATE Routes SET {','.join(c + '=?' for c in COLS)} WHERE RouteID=?"
 
@@ -52,6 +54,43 @@ def route_rows(cid, version):
 @app.get("/")
 def index():
     return app.send_static_file("index.html")
+
+
+def who(row):
+    return {"email": row[1], "isAdmin": bool(row[3]), "customerId": row[4]}
+
+
+def current_user():
+    row = db().execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE UserID=?",
+                       (session.get("uid"),)).fetchone() if "uid" in session else None
+    return row
+
+
+@app.post("/api/login")
+def login():
+    d = request.get_json(silent=True)
+    if not isinstance(d, dict):
+        return jsonify(error="JSON object body is required"), 400
+    user = auth.authenticate(db(), d.get("email"), d.get("password"))
+    if not user:
+        return jsonify(error="invalid email or password"), 401
+    session.clear()
+    session["uid"], session.permanent = user[0], True
+    return jsonify(who(user))
+
+
+@app.post("/api/logout")
+def logout():
+    if not request.is_json:
+        return jsonify(error="JSON content type is required"), 415
+    session.clear()
+    return jsonify(ok=True)
+
+
+@app.get("/api/me")
+def me():
+    user = current_user()
+    return jsonify(who(user)) if user else (jsonify(error="login required"), 401)
 
 
 @app.post("/api/signup")
