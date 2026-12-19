@@ -1,9 +1,10 @@
 """Accounts: password hashing, input rules, auth tables, admin creation. No Flask here."""
-import datetime, hashlib, re, secrets, sqlite3
+import datetime, hashlib, math, re, secrets, sqlite3, time
 from werkzeug.security import check_password_hash, generate_password_hash
 
 MIN_LEN, MAX_LEN = 12, 128
 RESET_HOURS = 1
+MAX_FAILS, WINDOW = 5, 15 * 60
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS Users (UserID INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -12,6 +13,7 @@ CREATE TABLE IF NOT EXISTS Users (UserID INTEGER PRIMARY KEY AUTOINCREMENT,
 CREATE TABLE IF NOT EXISTS AuthEvents (EventID INTEGER PRIMARY KEY AUTOINCREMENT,
     At TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, Email TEXT, IP TEXT, Event TEXT NOT NULL, Outcome TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ResetTokens (TokenHash TEXT PRIMARY KEY, UserID INTEGER NOT NULL, ExpiresAt TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS LoginFailures (Key TEXT NOT NULL, At REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS Invites (Email TEXT PRIMARY KEY COLLATE NOCASE, CustomerID INTEGER NOT NULL);
 """
 
@@ -53,6 +55,46 @@ def authenticate(con, email, password):
     row = con.execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", (email,)).fetchone()
     good = verify_password(row[2] if row else DUMMY_HASH, password)
     return row if row and good else None
+
+
+def clock():
+    return time.time()
+
+
+def login_keys(email, ip):
+    """Counters a login attempt belongs to: its IP, and its email when there is one."""
+    return [f"ip:{ip}"] + ([f"email:{email.strip().lower()[:254]}"] if isinstance(email, str) else [])
+
+
+def blocked_for(con, keys):
+    """Seconds until a login attempt is allowed again; 0 means allowed now."""
+    now, wait = clock(), 0
+    for key in keys:
+        times = [r[0] for r in con.execute("SELECT At FROM LoginFailures WHERE Key=? AND At>? ORDER BY At", (key, now - WINDOW))]
+        if len(times) >= MAX_FAILS:
+            wait = max(wait, math.ceil(times[0] + WINDOW - now))
+    return wait
+
+
+def record_failure(con, keys):
+    now = clock()
+    con.execute("DELETE FROM LoginFailures WHERE At<=?", (now - WINDOW,))
+    con.executemany("INSERT INTO LoginFailures(Key, At) VALUES (?, ?)", [(k, now) for k in keys])
+    con.commit()
+
+
+def clear_failures(con, keys):
+    con.executemany("DELETE FROM LoginFailures WHERE Key=?", [(k,) for k in keys])
+    con.commit()
+
+
+def unlock(path, email):
+    con = sqlite3.connect(path)
+    try:
+        migrate(con)
+        clear_failures(con, login_keys(email, "")[1:])
+    finally:
+        con.close()
 
 
 def cookie_secure(env):
