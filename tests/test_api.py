@@ -1,6 +1,12 @@
 import pytest
 from app import COLS
 
+
+@pytest.fixture
+def client(admin_client):
+    """These tests run as a logged-in admin; test_guard.py covers the anonymous case."""
+    return admin_client
+
 Q = "customer_id=1&version=updated"
 
 

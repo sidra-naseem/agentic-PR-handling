@@ -10,3 +10,19 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(app_module, "DB_PATH", path)
     monkeypatch.setattr(app_module.app, "secret_key", "test-only-key-not-a-secret")
     return app_module.app.test_client()
+
+
+ADMIN_PW = "made-up admin passphrase"
+
+
+def log_in(client, email, password):
+    r = client.post("/api/login", json={"email": email, "password": password})
+    assert r.status_code == 200
+    return client
+
+
+@pytest.fixture
+def admin_client(client):
+    import auth
+    auth.make_admin(app_module.DB_PATH, "admin@example.com", ADMIN_PW)
+    return log_in(client, "admin@example.com", ADMIN_PW)

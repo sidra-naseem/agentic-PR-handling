@@ -66,6 +66,17 @@ def current_user():
     return row
 
 
+PUBLIC = {"/api/login", "/api/logout", "/api/signup", "/api/reset", "/api/me"}
+
+
+@app.before_request
+def guard():
+    if request.path.startswith("/api/") and request.path not in PUBLIC:
+        g.user = current_user()
+        if g.user is None:
+            return jsonify(error="login required"), 401
+
+
 @app.post("/api/login")
 def login():
     d = request.get_json(silent=True)
