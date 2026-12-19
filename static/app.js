@@ -7,7 +7,8 @@ const api = (url, method = "GET", body) =>
 let cols = [], rows = [], filters = {};
 const cid = () => $("customer").value;
 const ver = () => $("version").value;
-const opts = (el, items, val, txt) => el.innerHTML = items.map(i => `<option value="${val(i)}">${txt(i)}</option>`).join("");
+const esc = s => String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+const opts = (el, items, val, txt) => el.innerHTML = items.map(i => `<option value="${esc(val(i))}">${esc(txt(i))}</option>`).join("");
 
 function show(id) {
   $("view").hidden = id !== "view";
@@ -21,7 +22,7 @@ async function loadCustomers() {
   const keep = cid();
   opts($("customer"), list, c => c.CustomerID, c => c.CustomerCache);
   if (keep) $("customer").value = keep;
-  $("customerList").innerHTML = list.map(c => `<li>${c.CustomerCache}
+  $("customerList").innerHTML = list.map(c => `<li>${esc(c.CustomerCache)}
     <button onclick="renameCustomer(${c.CustomerID})">Rename</button>
     <button onclick="deleteCustomer(${c.CustomerID})">Delete</button></li>`).join("");
   loadRoutes();
@@ -35,12 +36,12 @@ async function loadRoutes() {
 }
 
 function drawTable() {
-  const head = cols.map(c => `<th>${c}<br><input data-col="${c}" value="${filters[c] || ""}" placeholder="Search..."></th>`).join("");
+  const head = cols.map(c => `<th>${esc(c)}<br><input data-col="${esc(c)}" value="${esc(filters[c] || "")}" placeholder="Search..."></th>`).join("");
   const match = r => cols.every(c => String(r[c]).toLowerCase().includes((filters[c] || "").toLowerCase()));
   const body = rows.filter(match).map(r => `<tr>
     <td><input type="checkbox" class="pick" value="${r.RouteID}"></td>
     <td><button onclick="editRoute(${r.RouteID})">✎</button> <button onclick="deleteRoute(${r.RouteID})">🗑</button></td>
-    ${cols.map(c => `<td>${r[c]}</td>`).join("")}</tr>`).join("");
+    ${cols.map(c => `<td>${esc(r[c])}</td>`).join("")}</tr>`).join("");
   $("table").innerHTML = `<thead><tr><th></th><th>Edit/Delete</th>${head}</tr></thead><tbody>${body}</tbody>`;
 }
 
@@ -52,7 +53,7 @@ $("table").addEventListener("change", e => {
 
 function openForm(route) {
   const r = route || {};
-  const field = c => `<label>${c}<input name="${c}" value="${r[c] ?? ""}"></label>`;
+  const field = c => `<label>${esc(c)}<input name="${esc(c)}" value="${esc(r[c] ?? "")}"></label>`;
   $("routeForm").innerHTML = cols.map(field).join("") +
     `<div class="actions"><button value="cancel">Cancel</button><button value="save">Save</button></div>`;
   $("routeForm").onsubmit = async e => {
