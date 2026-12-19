@@ -1,4 +1,6 @@
 import pytest
+from werkzeug.security import generate_password_hash
+import auth
 import app as app_module
 from seed import make_db
 
@@ -26,3 +28,9 @@ def admin_client(client):
     import auth
     auth.make_admin(app_module.DB_PATH, "admin@example.com", ADMIN_PW)
     return log_in(client, "admin@example.com", ADMIN_PW)
+
+
+@pytest.fixture(autouse=True)
+def fast_hashes(monkeypatch):
+    """Same scrypt, tiny cost, so the suite stays quick. Production keeps werkzeug's default cost."""
+    monkeypatch.setattr(auth, "hash_password", lambda p: generate_password_hash(p, method="scrypt:1024:8:1"))

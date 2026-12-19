@@ -1,5 +1,5 @@
 """Minimal cache-management API + static UI, backed by cache_data.db."""
-import csv, datetime, io, os, sqlite3
+import csv, datetime, functools, io, os, sqlite3
 import auth
 from flask import Flask, Response, g, jsonify, request, session
 
@@ -77,6 +77,27 @@ def guard():
             return jsonify(error="login required"), 401
 
 
+def owns(cid):
+    """Admin owns everything; a user owns only the customer on their row (exact id match)."""
+    return bool(g.user[3]) or (g.user[4] is not None and str(cid) == str(g.user[4]))
+
+
+def not_found():
+    return jsonify(error="not found"), 404
+
+
+def admin_only(view):
+    @functools.wraps(view)
+    def wrapper(*a, **kw):
+        return view(*a, **kw) if g.user[3] else (jsonify(error="admin only"), 403)
+    return wrapper
+
+
+def own_route(rid):
+    rows = query("SELECT CustomerID FROM Routes WHERE RouteID=?", (rid,))
+    return bool(g.user[3]) or (bool(rows) and owns(rows[0]["CustomerID"]))
+
+
 @app.post("/api/login")
 def login():
     d = request.get_json(silent=True)
@@ -139,27 +160,32 @@ def columns():
 
 @app.get("/api/versions")
 def versions():
-    return jsonify([r["SourceSet"] for r in query("SELECT DISTINCT SourceSet FROM Routes")])
+    where, args = ("", ()) if g.user[3] else (" WHERE CustomerID=?", (g.user[4],))
+    return jsonify([r["SourceSet"] for r in query("SELECT DISTINCT SourceSet FROM Routes" + where, args)])
 
 
 @app.get("/api/customers")
 def customers():
-    return jsonify(query("SELECT * FROM Customers ORDER BY CustomerCache"))
+    where, args = ("", ()) if g.user[3] else (" WHERE CustomerID=?", (g.user[4],))
+    return jsonify(query("SELECT * FROM Customers" + where + " ORDER BY CustomerCache", args))
 
 
 @app.post("/api/customers")
+@admin_only
 def add_customer():
     cur = run("INSERT INTO Customers(CustomerCache) VALUES (?)", (request.json["name"],))
     return jsonify(id=cur.lastrowid)
 
 
 @app.put("/api/customers/<int:cid>")
+@admin_only
 def rename_customer(cid):
     run("UPDATE Customers SET CustomerCache=? WHERE CustomerID=?", (request.json["name"], cid))
     return jsonify(ok=True)
 
 
 @app.delete("/api/customers/<int:cid>")
+@admin_only
 def delete_customer(cid):
     run("DELETE FROM Routes WHERE CustomerID=?", (cid,))
     run("DELETE FROM Customers WHERE CustomerID=?", (cid,))
@@ -168,7 +194,8 @@ def delete_customer(cid):
 
 @app.get("/api/routes")
 def routes():
-    return jsonify(route_rows(request.args["customer_id"], request.args["version"]))
+    cid = request.args["customer_id"]
+    return jsonify(route_rows(cid, request.args["version"])) if owns(cid) else not_found()
 
 
 @app.post("/api/routes")
@@ -179,18 +206,24 @@ def add_route():
     for key in ("CustomerID", "SourceSet"):
         if key not in d:
             return jsonify(error=f"{key} is required"), 400
+    if not owns(d["CustomerID"]):
+        return not_found()
     run(INSERT, values(d) + [d["CustomerID"], d["SourceSet"], "ui", 0])
     return jsonify(ok=True)
 
 
 @app.put("/api/routes/<int:rid>")
 def update_route(rid):
+    if not own_route(rid):
+        return not_found()
     run(UPDATE, values(request.json) + [rid])
     return jsonify(ok=True)
 
 
 @app.delete("/api/routes/<int:rid>")
 def delete_route(rid):
+    if not own_route(rid):
+        return not_found()
     run("DELETE FROM Routes WHERE RouteID=?", (rid,))
     return jsonify(ok=True)
 
@@ -198,6 +231,11 @@ def delete_route(rid):
 @app.post("/api/routes/bulk_delete")
 def bulk_delete():
     ids = request.json["ids"]
+    if not g.user[3]:
+        marks = ",".join("?" * len(ids))
+        mine = query(f"SELECT COUNT(*) n FROM Routes WHERE CustomerID=? AND RouteID IN ({marks})", [g.user[4], *ids])
+        if mine[0]["n"] != len(set(ids)):
+            return not_found()
     run(f"DELETE FROM Routes WHERE RouteID IN ({','.join('?' * len(ids))})", ids)
     return jsonify(ok=True)
 
@@ -209,6 +247,8 @@ def estimate():
     cid, version = request.args.get("customer_id"), request.args.get("version")
     if not cid or not version:
         return jsonify(error="customer_id and version are required"), 400
+    if not owns(cid):
+        return not_found()
     rows = route_rows(cid, version)
     total = sum((r["MaxAdvanceDays"] - r["MinAdvanceDays"]) * count(r["FareTypes"]) * count(r["ReturnDays"]) for r in rows)
     return jsonify(calls=total)
@@ -216,6 +256,8 @@ def estimate():
 
 @app.get("/api/export")
 def export():
+    if not owns(request.args["customer_id"]):
+        return not_found()
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(COLS)
