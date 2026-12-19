@@ -46,3 +46,27 @@ def test_login_posts_json_and_shows_busy_and_error_states(client):
 def test_management_tab_is_admin_only_and_empty_state_exists(client):
     js = page(client, "/app.js")
     assert "isAdmin" in js and "No customers available" in js
+
+
+PAYLOAD = "<img src=x onerror=alert(1)>"
+
+
+def run_esc(client, value):
+    import json, shutil, subprocess
+    js = page(client, "/app.js")
+    line = next(l for l in js.splitlines() if l.startswith("const esc"))
+    code = f"{line}\nconsole.log(esc({json.dumps(value)}))"
+    return subprocess.run([shutil.which("node"), "-e", code], capture_output=True, text=True).stdout.strip()
+
+
+def test_esc_turns_markup_and_quotes_into_text(client):
+    out = run_esc(client, PAYLOAD + "\"'&")
+    assert out == "&lt;img src=x onerror=alert(1)&gt;&quot;&#39;&amp;"
+
+
+def test_every_innerhtml_value_goes_through_esc(client):
+    js = page(client, "/app.js")
+    for needle in ("${esc(val(i))}", "${esc(txt(i))}", "${esc(c.CustomerCache)}", "${esc(r[c])}",
+                   "${esc(c)}", '${esc(filters[c] || "")}', '${esc(r[c] ?? "")}'):
+        assert needle in js
+    assert "<td>${r[c]}" not in js and "<li>${c.CustomerCache}" not in js
