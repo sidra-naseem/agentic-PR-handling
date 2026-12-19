@@ -121,7 +121,11 @@ const SECURITY_HEADERS = {
 };
 
 async function handle(request, env) {
-  const { pathname, searchParams } = new URL(request.url);
+  const { pathname, searchParams, origin } = new URL(request.url);
+  const sent = request.headers.get("Origin");
+  if (["POST", "PUT", "DELETE"].includes(request.method) && sent !== null && sent !== origin) {
+    return json({ error: "cross-origin request refused" }, 403);
+  }
   const key = `${request.method} ${pathname}`;
   if (key === "POST /api/login") return login(request, env);
   const s = await readSession(env.SESSION_SECRET, cookieValue(request, "session"));
