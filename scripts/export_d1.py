@@ -1,4 +1,4 @@
-"""Write worker/schema.sql and worker/seed.sql from a temp seeded DB: python scripts/export_d1.py."""
+"""Write worker/schema.sql, seed.sql and auth_schema.sql (auth tables only, IF NOT EXISTS): python scripts/export_d1.py."""
 import os, sqlite3, sys, tempfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -15,6 +15,8 @@ def export(outdir):
     for name, kind in (("schema.sql", "CREATE"), ("seed.sql", "INSERT")):
         with open(os.path.join(outdir, name), "w", newline="\n") as f:
             f.write("\n".join(l for l in lines if l.startswith(kind)) + "\n")
+    with open(os.path.join(outdir, "auth_schema.sql"), "w", newline="\n") as f:  # safe to run on an existing D1
+        f.write(seed.SCHEMA.strip() + "\n")
 
 
 if __name__ == "__main__":
