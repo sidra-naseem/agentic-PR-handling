@@ -48,6 +48,27 @@ async function routes(env, params, s) {
   return r ? json(r) : unavailable();
 }
 
+function csvCell(v) {
+  if (v == null) return "";
+  let t = String(v);
+  if (typeof v === "string" && /^[=+\-@]/.test(t)) t = "'" + t;
+  return /[",\r\n]/.test(t) ? `"${t.replaceAll('"', '""')}"` : t;
+}
+
+async function exportRoutes(env, params, s) {
+  const cid = params.get("customer_id");
+  const version = params.get("version");
+  if (!cid || !version) return json({ error: "customer_id and version are required" }, 400);
+  if (!owns(s, cid)) return json({ error: "not found" }, 404);
+  const r = await rows(env, "export",
+    "SELECT * FROM Routes WHERE CustomerID=? AND SourceSet=? ORDER BY RouteID", [cid, version]);
+  if (!r) return unavailable();
+  const lines = [COLS.join(","), ...r.map((x) => COLS.map((c) => csvCell(x[c])).join(","))];
+  return new Response(lines.join("\r\n") + "\r\n", {
+    headers: { "Content-Type": "text/csv", "Content-Disposition": "attachment; filename=routes.csv" },
+  });
+}
+
 const bad = (msg) => json({ error: msg }, 400);
 
 async function parseName(request) {
@@ -251,6 +272,7 @@ async function handle(request, env) {
   if (request.method === "GET" && pathname === "/api/versions") return versions(env, s);
   if (request.method === "GET" && pathname === "/api/customers") return customers(env, s);
   if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams, s);
+  if (request.method === "GET" && pathname === "/api/export") return exportRoutes(env, searchParams, s);
   if (key === "POST /api/routes") return addRoute(request, env, s);
   if (key === "POST /api/routes/bulk_delete") return bulkDelete(request, env, s);
   const rm = pathname.match(/^\/api\/routes\/([^/]+)$/);

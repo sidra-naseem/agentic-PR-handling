@@ -96,7 +96,7 @@ test("GET /api/routes maps a DB failure to 503", async () => {
 });
 
 test("other /api/ paths return 501", async () => {
-  for (const path of ["/api/nope", "/api/export"]) {
+  for (const path of ["/api/nope"]) {
     const res = await get(path);
     assert.equal(res.status, 501);
     assert.deepEqual(await res.json(), { error: "not implemented" });
@@ -438,4 +438,45 @@ test("customer B cannot bulk delete customer A's routes: 404, same as unknown", 
 test("bulk_delete maps a DB failure to 503", async () => {
   const res = await bulk({ ids: [1] }, writeDB({ fail: new Error("boom") }));
   assert.equal(res.status, 503);
+});
+
+const exportRows = [
+  { RouteID: 1, Origin: "A,B", Destination: 'say "hi"', Airlines: "=SUM(1)", Cabins: "+1", FareTypes: "-x", FlightType: "@a" },
+  { RouteID: 2, Origin: "line\nbreak", Destination: null, Airlines: "ok", FlightType: 3 },
+];
+const exp = (q, db, headers = ADMIN) =>
+  worker.fetch(new Request("http://x/api/export" + q, { headers }), authed({ DB: db }));
+
+test("export returns CSV attachment with COLS header and escaped, formula-safe rows", async () => {
+  const db = fakeDB(exportRows);
+  const res = await exp("?customer_id=7&version=V1", db);
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get("Content-Type"), /^text\/csv/);
+  assert.equal(res.headers.get("Content-Disposition"), "attachment; filename=routes.csv");
+  const text = await res.text();
+  assert.ok(text.startsWith(COLS.join(",") + "\r\n"));
+  assert.ok(text.includes(`"A,B","say ""hi""",'=SUM(1),'+1,'-x,`));
+  assert.ok(text.includes(`"line\nbreak",,ok,`));
+  assert.deepEqual(db.args, ["7", "V1"]);
+  assert.match(db.sql, /WHERE CustomerID=\? AND SourceSet=\? ORDER BY RouteID/);
+});
+
+test("export requires customer_id and version", async () => {
+  for (const q of ["", "?customer_id=7", "?version=V1"]) {
+    const res = await exp(q, fakeDB([]));
+    assert.equal(res.status, 400);
+    assert.ok((await res.json()).error);
+  }
+});
+
+test("export refuses another customer with 404 and no query", async () => {
+  const db = fakeDB(exportRows);
+  const res = await exp("?customer_id=7&version=V1", db, await userCookie(8));
+  assert.equal(res.status, 404);
+  assert.equal(db.sql, null);
+});
+
+test("export lets a customer export their own and maps DB failure to 503", async () => {
+  assert.equal((await exp("?customer_id=8&version=V1", fakeDB([]), await userCookie(8))).status, 200);
+  assert.equal((await exp("?customer_id=8&version=V1", fakeDB([], true), await userCookie(8))).status, 503);
 });
