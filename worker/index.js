@@ -105,6 +105,44 @@ async function deleteCustomer(env, id) {
   });
 }
 
+const TEXT_COLS = new Set(["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "DayOfWeek", "ReturnDays",
+  "GdsIds"]);
+const INSERT_ROUTE = `INSERT INTO Routes (${COLS.join(",")},CustomerID,SourceSet,SourceFile,SourceRow) ` +
+  `VALUES (${Array(COLS.length + 4).fill("?").join(",")})`;
+
+// Mirrors int(): integers and integer strings pass, anything else is null.
+const toInt = (v) => {
+  if (typeof v === "number") return Number.isSafeInteger(v) ? v : null;
+  return typeof v === "string" && /^\s*[+-]?\d+\s*$/.test(v) ? Number(v) : null;
+};
+
+async function addRoute(request, env, s) {
+  let d;
+  try {
+    d = await request.json();
+  } catch {
+    return bad("body must be JSON");
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d)) return bad("body must be an object");
+  if (d.CustomerID == null) return bad("CustomerID is required");
+  if (d.SourceSet == null) return bad("SourceSet is required");
+  if (typeof d.SourceSet !== "string") return bad("SourceSet must be a string");
+  if (!owns(s, d.CustomerID)) return json({ error: "not found" }, 404);
+  const vals = [];
+  for (const c of COLS) {
+    const v = TEXT_COLS.has(c) ? d[c] : toInt(d[c]);
+    if (v == null || (TEXT_COLS.has(c) && typeof v !== "string")) return bad(`${c} is invalid`);
+    vals.push(v);
+  }
+  try {
+    await env.DB.prepare(INSERT_ROUTE).bind(...vals, d.CustomerID, d.SourceSet, "ui", 0).run();
+  } catch (err) {
+    console.error("route insert failed:", err.message);
+    return unavailable();
+  }
+  return json({ ok: true });
+}
+
 function cookieValue(request, name) {
   const m = (request.headers.get("Cookie") || "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
   return m ? m[1] : null;
@@ -145,6 +183,7 @@ async function handle(request, env) {
   if (request.method === "GET" && pathname === "/api/versions") return versions(env, s);
   if (request.method === "GET" && pathname === "/api/customers") return customers(env, s);
   if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams, s);
+  if (key === "POST /api/routes") return addRoute(request, env, s);
   return json({ error: "not implemented" }, 501);
 }
 

@@ -229,3 +229,66 @@ test("customer writes map other DB failures to 503", async () => {
     assert.deepEqual(await res.json(), { error: "database unavailable" });
   }
 });
+
+const TEXT = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "DayOfWeek", "ReturnDays", "GdsIds"];
+const routeBody = (extra = {}) => {
+  const b = {};
+  for (const c of COLS) b[c] = TEXT.includes(c) ? "x" : "3";
+  return { ...b, CustomerID: 7, SourceSet: "V1", ...extra };
+};
+const userCookie = async (cid) =>
+  ({ Cookie: `session=${await makeSession(SECRET, { uid: 2, email: "u@x.com", admin: 0, cid })}` });
+const postRoute = (body, db, headers = ADMIN) => worker.fetch(new Request("http://x/api/routes", {
+  method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body),
+}), authed({ DB: db }));
+
+test("POST /api/routes inserts with bound params, ui source and int-cast numbers", async () => {
+  const db = writeDB();
+  const res = await postRoute(routeBody({ MinAdvanceDays: "5", Origin: "LHR'; DROP" }), db);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+  const { sql, args } = db.calls[0];
+  assert.match(sql, /^INSERT INTO Routes \(Origin,.*,CustomerID,SourceSet,SourceFile,SourceRow\) VALUES/);
+  assert.equal((sql.match(/\?/g) || []).length, COLS.length + 4);
+  assert.ok(!sql.includes("DROP"));
+  assert.equal(args[0], "LHR'; DROP");
+  assert.equal(args[COLS.indexOf("MinAdvanceDays")], 5);
+  assert.deepEqual(args.slice(-4), [7, "V1", "ui", 0]);
+});
+
+test("POST /api/routes rejects a bad body with 400 and no write", async () => {
+  const without = (k) => { const b = routeBody(); delete b[k]; return b; };
+  const bodies = ["not json", "[]", "null", {}, without("CustomerID"), without("SourceSet"), without("Origin"),
+    routeBody({ MinAdvanceDays: "abc" }), routeBody({ MinAdvanceDays: 1.5 }), routeBody({ MinAdvanceDays: null }),
+    routeBody({ Origin: 5 }), routeBody({ SourceSet: 5 })];
+  for (const body of bodies) {
+    const db = writeDB();
+    const res = await postRoute(body, db);
+    assert.equal(res.status, 400, JSON.stringify(body));
+    assert.equal(typeof (await res.json()).error, "string");
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test("customer user can add to their own customer", async () => {
+  const db = writeDB();
+  const res = await postRoute(routeBody(), db, await userCookie(7));
+  assert.equal(res.status, 200);
+  assert.equal(db.calls.length, 1);
+});
+
+test("customer user B cannot add a route to customer A", async () => {
+  for (const cid of [8, null]) {
+    const db = writeDB();
+    const res = await postRoute(routeBody({ CustomerID: 7 }), db, await userCookie(cid));
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { error: "not found" });
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test("POST /api/routes maps a DB failure to 503", async () => {
+  const res = await postRoute(routeBody(), writeDB({ fail: new Error("boom") }));
+  assert.equal(res.status, 503);
+  assert.deepEqual(await res.json(), { error: "database unavailable" });
+});
