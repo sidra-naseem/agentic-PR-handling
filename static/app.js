@@ -71,7 +71,6 @@ const deleteRoute = async id => confirm("Delete this route?") && (await api("rou
 
 $("add").onclick = () => openForm();
 $("customer").onchange = $("version").onchange = loadRoutes;
-$("estimate").onclick = async () => alert("Estimated GDS calls: " + (await api(`estimate?customer_id=${cid()}&version=${ver()}`)).calls);
 $("bulkDelete").onclick = async () => {
   const ids = [...document.querySelectorAll(".pick:checked")].map(c => +c.value);
   if (ids.length && confirm(`Delete ${ids.length} routes?`)) { await api("routes/bulk_delete", "POST", { ids }); loadRoutes(); }
