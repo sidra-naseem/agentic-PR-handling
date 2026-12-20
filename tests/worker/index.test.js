@@ -292,3 +292,93 @@ test("POST /api/routes maps a DB failure to 503", async () => {
   assert.equal(res.status, 503);
   assert.deepEqual(await res.json(), { error: "database unavailable" });
 });
+
+const putRoute = (id, body, db, headers = ADMIN) => worker.fetch(new Request(`http://x/api/routes/${id}`, {
+  method: "PUT", headers, body: typeof body === "string" ? body : JSON.stringify(body),
+}), authed({ DB: db }));
+const delRoute = (id, db, headers = ADMIN) => worker.fetch(new Request(`http://x/api/routes/${id}`, {
+  method: "DELETE", headers,
+}), authed({ DB: db }));
+
+test("PUT /api/routes/<id> updates route columns only with bound params", async () => {
+  const db = writeDB();
+  const res = await putRoute(12, routeBody({ MinAdvanceDays: "5", Origin: "LHR'; DROP" }), db);
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { ok: true });
+  const { sql, args } = db.calls[0];
+  assert.match(sql, /^UPDATE Routes SET Origin=\?,.*InstantSearchEnabled=\? WHERE RouteID=\?$/);
+  assert.ok(!sql.includes("CustomerID") && !sql.includes("DROP"));
+  assert.equal(args.length, COLS.length + 1);
+  assert.equal(args[0], "LHR'; DROP");
+  assert.equal(args[COLS.indexOf("MinAdvanceDays")], 5);
+  assert.equal(args.at(-1), 12);
+});
+
+test("PUT /api/routes/<id> rejects a bad id or body with 400 and no write", async () => {
+  const without = (k) => { const b = routeBody(); delete b[k]; return b; };
+  const cases = [["abc", routeBody()], ["0", routeBody()], ["1.5", routeBody()], [3, "not json"], [3, "[]"],
+    [3, "null"], [3, {}], [3, without("Origin")], [3, routeBody({ MinAdvanceDays: "abc" })],
+    [3, routeBody({ MinAdvanceDays: 1.5 })], [3, routeBody({ Origin: 5 })]];
+  for (const [id, body] of cases) {
+    const db = writeDB();
+    const res = await putRoute(id, body, db);
+    assert.equal(res.status, 400, `${id} ${JSON.stringify(body)}`);
+    assert.equal(typeof (await res.json()).error, "string");
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test("DELETE /api/routes/<id> rejects a bad id with 400 and no write", async () => {
+  const db = writeDB();
+  assert.equal((await delRoute("abc", db)).status, 400);
+  assert.equal(db.calls.length, 0);
+});
+
+test("PUT and DELETE of an unknown route return 404 not found", async () => {
+  for (const call of [(db) => putRoute(99, routeBody(), db), (db) => delRoute(99, db)]) {
+    const res = await call(writeDB({ changes: 0 }));
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { error: "not found" });
+  }
+});
+
+test("customer user can update and delete their own route, scoped by CustomerID", async () => {
+  const put = writeDB();
+  assert.equal((await putRoute(12, routeBody(), put, await userCookie(7))).status, 200);
+  assert.match(put.calls[0].sql, /WHERE RouteID=\? AND CustomerID=\?$/);
+  assert.deepEqual(put.calls[0].args.slice(-2), [12, 7]);
+  const del = writeDB();
+  assert.equal((await delRoute(12, del, await userCookie(7))).status, 200);
+  assert.deepEqual(del.calls[0].args, [12, 7]);
+});
+
+test("customer user B cannot update or delete customer A's route (same 404 as unknown)", async () => {
+  for (const cid of [8, null]) {
+    const headers = await userCookie(cid);
+    const put = writeDB({ changes: 0 });
+    const putRes = await putRoute(12, routeBody(), put, headers);
+    assert.equal(putRes.status, 404);
+    assert.deepEqual(await putRes.json(), { error: "not found" });
+    const del = writeDB({ changes: 0 });
+    const delRes = await delRoute(12, del, headers);
+    assert.equal(delRes.status, 404);
+    assert.deepEqual(await delRes.json(), { error: "not found" });
+    if (cid === null) assert.equal(put.calls.length + del.calls.length, 0);
+  }
+});
+
+test("admin DELETE binds only the route id", async () => {
+  const db = writeDB();
+  const res = await delRoute(12, db);
+  assert.deepEqual(await res.json(), { ok: true });
+  assert.equal(db.calls[0].sql, "DELETE FROM Routes WHERE RouteID=?");
+  assert.deepEqual(db.calls[0].args, [12]);
+});
+
+test("route PUT and DELETE map a DB failure to 503", async () => {
+  const put = await putRoute(12, routeBody(), writeDB({ fail: new Error("boom") }));
+  assert.equal(put.status, 503);
+  const del = await delRoute(12, writeDB({ fail: new Error("boom") }));
+  assert.equal(del.status, 503);
+  assert.deepEqual(await del.json(), { error: "database unavailable" });
+});
