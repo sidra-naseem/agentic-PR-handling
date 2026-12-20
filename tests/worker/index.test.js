@@ -382,3 +382,60 @@ test("route PUT and DELETE map a DB failure to 503", async () => {
   assert.equal(del.status, 503);
   assert.deepEqual(await del.json(), { error: "database unavailable" });
 });
+
+const bulk = (body, db, headers = ADMIN) => worker.fetch(new Request("http://x/api/routes/bulk_delete", {
+  method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body),
+}), authed({ DB: db }));
+
+test("admin bulk_delete binds one placeholder per distinct id", async () => {
+  const db = writeDB();
+  const res = await bulk({ ids: [3, 4, 4] }, db);
+  assert.deepEqual(await res.json(), { ok: true });
+  assert.equal(db.calls[0].sql, "DELETE FROM Routes WHERE RouteID IN (?,?)");
+  assert.deepEqual(db.calls[0].args, [3, 4]);
+});
+
+test("bulk_delete rejects invalid bodies with 400 and no write", async () => {
+  const big = Array.from({ length: 1001 }, (_, i) => i + 1);
+  const bodies = ["nope", "[]", "null", {}, { ids: [] }, { ids: "1" }, { ids: [1, "2"] }, { ids: [1.5] },
+    { ids: [0] }, { ids: [-1] }, { ids: [null] }, { ids: big }];
+  for (const b of bodies) {
+    const db = writeDB();
+    const res = await bulk(b, db);
+    assert.equal(res.status, 400, JSON.stringify(b).slice(0, 40));
+    assert.ok((await res.json()).error);
+    assert.equal(db.calls.length, 0);
+  }
+});
+
+test("bulk_delete accepts exactly 1000 ids", async () => {
+  const db = writeDB();
+  const res = await bulk({ ids: Array.from({ length: 1000 }, (_, i) => i + 1) }, db);
+  assert.equal(res.status, 200);
+  assert.equal(db.calls[0].args.length, 1000);
+});
+
+test("customer bulk_delete is one all-or-nothing statement scoped to their customer", async () => {
+  const db = writeDB();
+  const res = await bulk({ ids: [3, 4, 4] }, db, await userCookie(7));
+  assert.equal(res.status, 200);
+  assert.equal(db.calls.length, 1);
+  assert.equal(db.calls[0].sql, "DELETE FROM Routes WHERE RouteID IN (?,?) AND " +
+    "(SELECT COUNT(*) FROM Routes WHERE CustomerID=? AND RouteID IN (?,?))=?");
+  assert.deepEqual(db.calls[0].args, [3, 4, 7, 3, 4, 2]);
+});
+
+test("customer B cannot bulk delete customer A's routes: 404, same as unknown", async () => {
+  for (const cid of [8, null]) {
+    const db = writeDB({ changes: 0 });
+    const res = await bulk({ ids: [3, 4] }, db, await userCookie(cid));
+    assert.equal(res.status, 404);
+    assert.deepEqual(await res.json(), { error: "not found" });
+    if (cid === null) assert.equal(db.calls.length, 0);
+  }
+});
+
+test("bulk_delete maps a DB failure to 503", async () => {
+  const res = await bulk({ ids: [1] }, writeDB({ fail: new Error("boom") }));
+  assert.equal(res.status, 503);
+});

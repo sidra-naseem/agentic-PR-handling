@@ -179,6 +179,38 @@ async function updateRoute(request, env, s, id) {
   return ownedRouteWrite(env, s, UPDATE_ROUTE, [...vals, id]);
 }
 
+const MAX_BULK = 1000;
+
+// Customer users delete only when every id is theirs: the count check and the delete are one statement.
+async function bulkDelete(request, env, s) {
+  let d;
+  try {
+    d = await request.json();
+  } catch {
+    return bad("body must be JSON");
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d)) return bad("body must be an object");
+  const { ids } = d;
+  if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BULK) return bad(`ids must be 1-${MAX_BULK} integers`);
+  if (!ids.every((i) => Number.isSafeInteger(i) && i > 0)) return bad("ids must be positive integers");
+  const uniq = [...new Set(ids)];
+  const marks = uniq.map(() => "?").join(",");
+  let sql = `DELETE FROM Routes WHERE RouteID IN (${marks})`;
+  let args = uniq;
+  if (!s.admin) {
+    if (s.cid == null) return notFoundRoute();
+    sql += ` AND (SELECT COUNT(*) FROM Routes WHERE CustomerID=? AND RouteID IN (${marks}))=?`;
+    args = [...uniq, s.cid, ...uniq, uniq.length];
+  }
+  try {
+    const r = await env.DB.prepare(sql).bind(...args).run();
+    return r.meta.changes || s.admin ? json({ ok: true }) : notFoundRoute();
+  } catch (err) {
+    console.error("route bulk delete failed:", err.message);
+    return unavailable();
+  }
+}
+
 function cookieValue(request, name) {
   const m = (request.headers.get("Cookie") || "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
   return m ? m[1] : null;
@@ -220,6 +252,7 @@ async function handle(request, env) {
   if (request.method === "GET" && pathname === "/api/customers") return customers(env, s);
   if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams, s);
   if (key === "POST /api/routes") return addRoute(request, env, s);
+  if (key === "POST /api/routes/bulk_delete") return bulkDelete(request, env, s);
   const rm = pathname.match(/^\/api\/routes\/([^/]+)$/);
   if (rm && ["PUT", "DELETE"].includes(request.method)) {
     if (!/^[1-9]\d*$/.test(rm[1])) return bad("id must be a positive integer");
