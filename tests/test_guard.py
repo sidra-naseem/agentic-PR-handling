@@ -19,7 +19,7 @@ CALLS = sorted(api_calls())
 
 
 def test_the_guard_covers_a_real_number_of_routes():
-    assert len(CALLS) == 13
+    assert len(CALLS) == 12
 
 
 @pytest.mark.parametrize("method,url", CALLS)

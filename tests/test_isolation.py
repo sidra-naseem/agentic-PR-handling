@@ -67,9 +67,7 @@ def test_a_lookalike_customer_id_is_not_own(world, cid):
     assert world["bob"].get(f"/api/routes?customer_id={cid}&version=updated").status_code in (404, 400)
 
 
-def test_estimate_and_export_follow_the_same_rule(world):
-    assert world["ann"].get("/api/estimate?customer_id=1&version=updated").status_code == 200
-    assert world["ann"].get("/api/estimate?customer_id=2&version=other").status_code == 404
+def test_export_follows_the_same_rule(world):
     assert world["ann"].get("/api/export?customer_id=1&version=updated").status_code == 200
     assert world["ann"].get("/api/export?customer_id=2&version=other").status_code == 404
 

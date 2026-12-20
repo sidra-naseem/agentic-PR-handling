@@ -1,5 +1,5 @@
 import pytest
-from app import COLS
+from app import COLS, app
 
 
 @pytest.fixture
@@ -59,21 +59,9 @@ def test_bulk_delete(client):
     assert routes(client) == []
 
 
-def test_estimate(client):
-    # (10-0) * 2 fare types * 3 return days + (10-0) * 1 * 1
-    assert client.get(f"/api/estimate?{Q}").json == {"calls": 70}
-
-
-def test_estimate_no_routes(client):
-    res = client.get("/api/estimate?customer_id=2&version=updated")
-    assert res.json == {"calls": 0}
-
-
-@pytest.mark.parametrize("qs", ["", "customer_id=1", "version=updated"])
-def test_estimate_missing_param(client, qs):
-    res = client.get(f"/api/estimate?{qs}")
-    assert res.status_code == 400
-    assert "error" in res.json
+def test_estimate_endpoint_is_gone(client):
+    assert client.get(f"/api/estimate?{Q}").status_code == 404
+    assert "/api/estimate" not in [r.rule for r in app.url_map.iter_rules()]
 
 
 def test_export_csv(client):
