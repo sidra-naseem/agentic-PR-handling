@@ -143,6 +143,42 @@ async function addRoute(request, env, s) {
   return json({ ok: true });
 }
 
+const UPDATE_ROUTE = `UPDATE Routes SET ${COLS.map((c) => `${c}=?`).join(",")} WHERE RouteID=?`;
+const notFoundRoute = () => json({ error: "not found" }, 404);
+
+// Runs one ownership-scoped statement; zero changed rows means unknown or foreign id (same 404).
+async function ownedRouteWrite(env, s, sql, args) {
+  if (!s.admin) {
+    if (s.cid == null) return notFoundRoute();
+    sql += " AND CustomerID=?";
+    args = [...args, s.cid];
+  }
+  try {
+    const r = await env.DB.prepare(sql).bind(...args).run();
+    return r.meta.changes ? json({ ok: true }) : notFoundRoute();
+  } catch (err) {
+    console.error("route write failed:", err.message);
+    return unavailable();
+  }
+}
+
+async function updateRoute(request, env, s, id) {
+  let d;
+  try {
+    d = await request.json();
+  } catch {
+    return bad("body must be JSON");
+  }
+  if (!d || typeof d !== "object" || Array.isArray(d)) return bad("body must be an object");
+  const vals = [];
+  for (const c of COLS) {
+    const v = TEXT_COLS.has(c) ? d[c] : toInt(d[c]);
+    if (v == null || (TEXT_COLS.has(c) && typeof v !== "string")) return bad(`${c} is invalid`);
+    vals.push(v);
+  }
+  return ownedRouteWrite(env, s, UPDATE_ROUTE, [...vals, id]);
+}
+
 function cookieValue(request, name) {
   const m = (request.headers.get("Cookie") || "").match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`));
   return m ? m[1] : null;
@@ -184,6 +220,13 @@ async function handle(request, env) {
   if (request.method === "GET" && pathname === "/api/customers") return customers(env, s);
   if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams, s);
   if (key === "POST /api/routes") return addRoute(request, env, s);
+  const rm = pathname.match(/^\/api\/routes\/([^/]+)$/);
+  if (rm && ["PUT", "DELETE"].includes(request.method)) {
+    if (!/^[1-9]\d*$/.test(rm[1])) return bad("id must be a positive integer");
+    const id = Number(rm[1]);
+    if (request.method === "PUT") return updateRoute(request, env, s, id);
+    return ownedRouteWrite(env, s, "DELETE FROM Routes WHERE RouteID=?", [id]);
+  }
   return json({ error: "not implemented" }, 501);
 }
 
