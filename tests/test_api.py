@@ -1,4 +1,6 @@
+import sqlite3
 import pytest
+import app as app_module
 from app import COLS, app
 
 
@@ -179,3 +181,17 @@ def test_bulk_delete_accepts_duplicate_ids(client):
     rid = routes(client)[0]["RouteID"]
     assert client.post("/api/routes/bulk_delete", json={"ids": [rid, rid]}).status_code == 200
     assert len(routes(client)) == 1
+
+
+def test_failed_customer_delete_keeps_its_routes(client):
+    con = sqlite3.connect(app_module.DB_PATH)
+    con.execute("CREATE TRIGGER stop BEFORE DELETE ON Customers BEGIN SELECT RAISE(ABORT, 'blocked'); END")
+    con.commit()
+    con.close()
+    assert len(routes(client)) == 2
+    assert client.delete("/api/customers/1").status_code == 500
+    assert len(routes(client)) == 2 and "Acme_WH001" in names(client)
+
+
+def test_delete_unknown_customer_is_404(client):
+    assert client.delete("/api/customers/999").status_code == 404
