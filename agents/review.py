@@ -12,7 +12,9 @@ UNCOUNTED = ("tests/", "worker/schema.sql", "worker/seed.sql")
 MAX_DIFF_CHARS = 60_000
 MAX_COMMENTS = 3
 MAX_RUNS_PER_DAY = int(os.environ.get("REVIEW_MAX_RUNS_PER_DAY", "60"))  # model reviews cost money per run
-PROTECTED = (".github/", "AGENTS.md", "agents/")
+# Prefixes, decided in code (not by the model): workflows, agent rules and code, auth, schema, deploy config.
+PROTECTED = (".github/", "AGENTS.md", "agents/", "auth.py", "worker/auth", "worker/login", "worker/schema",
+             "worker/wrangler")
 CODE_EXT = (".py", ".js")
 VERDICTS = ("APPROVE", "REQUEST_CHANGES", "ESCALATE")
 SCHEMA = {
@@ -43,7 +45,7 @@ def precheck(files, changed_lines, draft):
     if not names:
         return "ESCALATE", "Empty diff."
     if any(n.startswith(PROTECTED) for n in names):
-        return "ESCALATE", "Touches a protected path (.github/, AGENTS.md, agents/). A human must review."
+        return "ESCALATE", f"Touches a protected path ({', '.join(PROTECTED)}). A human must review."
     if changed_lines > MAX_LINES:
         return "ESCALATE", f"Diff has {changed_lines} changed lines (limit {MAX_LINES})."
     if all(n.endswith(".md") for n in names):
