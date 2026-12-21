@@ -36,3 +36,8 @@ def test_static_files_have_no_inline_handlers_or_styles(client, name):
     assert not re.search(r"""\son[a-z]+\s*=\s*["']""", text)
     assert not re.search(r"""\sstyle\s*=""", text)
     assert "<style" not in text and "javascript:" not in text
+
+
+def test_session_responses_vary_on_cookie(client):
+    """Flask below 3.1.3 skipped this header, letting a shared cache serve one user's response to another."""
+    assert "Cookie" in client.get("/api/me").headers.get("Vary", "")
