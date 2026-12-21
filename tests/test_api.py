@@ -87,3 +87,95 @@ def test_add_route_without_json_body_is_400(client):
     res = client.post("/api/routes")
     assert res.status_code == 400 and "error" in res.json
     assert len(routes(client)) == 2
+
+
+def names(client):
+    return [c["CustomerCache"] for c in client.get("/api/customers").json]
+
+
+BAD_NAMES = [None, [], {"name": 5}, {"name": ""}, {"name": "   "}, {"name": "x" * 101}, {}]
+
+
+@pytest.mark.parametrize("body", BAD_NAMES)
+def test_add_customer_rejects_bad_body(client, body):
+    before = names(client)
+    res = client.post("/api/customers", json=body)
+    assert res.status_code == 400 and "error" in res.json
+    assert names(client) == before
+
+
+@pytest.mark.parametrize("body", BAD_NAMES)
+def test_rename_customer_rejects_bad_body(client, body):
+    before = names(client)
+    assert before[0] == "Acme_WH001"
+    res = client.put("/api/customers/1", json=body)
+    assert res.status_code == 400 and "error" in res.json
+    assert names(client) == before
+
+
+def test_customer_name_is_trimmed(client):
+    client.post("/api/customers", json={"name": "  Padded  "})
+    assert "Padded" in names(client)
+
+
+def test_duplicate_customer_name_is_409(client):
+    assert client.post("/api/customers", json={"name": "Acme_WH001"}).status_code == 409
+    assert client.put("/api/customers/2", json={"name": "Acme_WH001"}).status_code == 409
+    assert names(client) == ["Acme_WH001", "Beta_WH002"]
+
+
+def test_rename_unknown_customer_is_404(client):
+    assert client.put("/api/customers/999", json={"name": "Nobody"}).status_code == 404
+
+
+BAD_ROUTE_FIELDS = [("Origin", 5), ("Origin", None), ("MinAdvanceDays", "abc"), ("MinAdvanceDays", True),
+                    ("MinAdvanceDays", 1.5), ("MinAdvanceDays", [1]), ("MaxAdvanceDays", None)]
+
+
+@pytest.mark.parametrize("col,val", BAD_ROUTE_FIELDS)
+def test_update_route_rejects_bad_field(client, col, val):
+    row = routes(client)[0]
+    res = client.put(f"/api/routes/{row['RouteID']}", json=row | {col: val})
+    assert res.status_code == 400 and col in res.json["error"]
+    assert routes(client)[0] == row
+
+
+@pytest.mark.parametrize("col,val", BAD_ROUTE_FIELDS)
+def test_add_route_rejects_bad_field(client, col, val):
+    row = routes(client)[0] | {"CustomerID": 1, "SourceSet": "updated", col: val}
+    res = client.post("/api/routes", json=row)
+    assert res.status_code == 400 and col in res.json["error"]
+    assert len(routes(client)) == 2
+
+
+def test_update_route_rejects_missing_column_and_non_object(client):
+    row = routes(client)[0]
+    rid = row["RouteID"]
+    assert client.put(f"/api/routes/{rid}", json={"Origin": "BHX"}).status_code == 400
+    assert client.put(f"/api/routes/{rid}", json=[row]).status_code == 400
+    assert client.put(f"/api/routes/{rid}").status_code == 400
+    assert routes(client)[0] == row
+
+
+def test_integer_strings_are_stored_as_integers(client):
+    row = routes(client)[0]
+    client.put(f"/api/routes/{row['RouteID']}", json=row | {"MinAdvanceDays": " 7 "})
+    assert routes(client)[0]["MinAdvanceDays"] == 7
+
+
+BAD_IDS = [None, {}, {"ids": "1"}, {"ids": []}, {"ids": [0]}, {"ids": [-1]}, {"ids": [True]},
+           {"ids": ["1"]}, {"ids": [1.5]}, {"ids": list(range(1, 1002))}]
+
+
+@pytest.mark.parametrize("body", BAD_IDS)
+def test_bulk_delete_rejects_bad_body(client, body):
+    assert len(routes(client)) == 2
+    res = client.post("/api/routes/bulk_delete", json=body)
+    assert res.status_code == 400 and "error" in res.json
+    assert len(routes(client)) == 2
+
+
+def test_bulk_delete_accepts_duplicate_ids(client):
+    rid = routes(client)[0]["RouteID"]
+    assert client.post("/api/routes/bulk_delete", json={"ids": [rid, rid]}).status_code == 200
+    assert len(routes(client)) == 1
