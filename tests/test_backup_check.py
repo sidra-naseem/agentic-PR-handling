@@ -70,3 +70,9 @@ def test_cli_reports_a_broken_dump_without_a_traceback(tmp_path):
     bad.write_text("THIS IS NOT SQL;", encoding="utf-8")
     res = run_cli(str(bad))
     assert res.returncode == 1 and "Traceback" not in res.stderr and "restore failed" in res.stdout
+
+
+@pytest.mark.parametrize("args", [["--expect"], ["--expect", "Customers"], ["--expect", "Routes=x"]])
+def test_cli_bad_expect_is_a_message_not_a_traceback(dump, args):
+    res = run_cli(dump, *args)
+    assert res.returncode == 2 and "Traceback" not in res.stderr and "--expect" in res.stdout

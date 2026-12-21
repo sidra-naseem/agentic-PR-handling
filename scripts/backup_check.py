@@ -58,7 +58,11 @@ def main(argv):
         return 2
     dump, expect = argv[0], {}
     if "--expect" in argv:
-        expect = parse_expect(argv[argv.index("--expect") + 1])
+        try:
+            expect = parse_expect(argv[argv.index("--expect") + 1])
+        except (IndexError, ValueError) as e:
+            print(f"bad --expect: {e}")
+            return 2
     scratch = os.path.join(tempfile.mkdtemp(), "restore_check.db")
     try:
         report = restore(dump, scratch)
