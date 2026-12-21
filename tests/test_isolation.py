@@ -16,6 +16,7 @@ def sql(statement, args=()):
 
 def user_client(email):
     c = app_module.app.test_client()
+    c.environ_base["HTTP_ORIGIN"] = "http://localhost"
     assert c.post("/api/login", json={"email": email, "password": PW}).status_code == 200
     return c
 

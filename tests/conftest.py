@@ -11,7 +11,9 @@ def client(tmp_path, monkeypatch):
     make_db(path)
     monkeypatch.setattr(app_module, "DB_PATH", path)
     monkeypatch.setattr(app_module.app, "secret_key", "test-only-key-not-a-secret")
-    return app_module.app.test_client()
+    c = app_module.app.test_client()
+    c.environ_base["HTTP_ORIGIN"] = "http://localhost"  # browsers always send Origin on writes
+    return c
 
 
 ADMIN_PW = "made-up admin passphrase"

@@ -16,9 +16,19 @@ for (const method of ["POST", "PUT", "DELETE"]) {
   }
 }
 
-test("same-origin and missing Origin are not refused", async () => {
+test("same-origin and missing Origin without a cookie are not refused", async () => {
   assert.notEqual((await call("POST", { Origin: "http://x" })).status, 403);
   assert.notEqual((await call("POST", {})).status, 403);
+});
+
+test("a session cookie without Origin is refused on every write", async () => {
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const r = await call(method, { Cookie: "session=abc" });
+    assert.equal(r.status, 403);
+    assert.deepEqual(await r.json(), { error: "origin header required" });
+  }
+  assert.notEqual((await call("POST", { Cookie: "session=abc", Origin: "http://x" })).status, 403);
+  assert.notEqual((await call("GET", { Cookie: "session=abc" })).status, 403);
 });
 
 test("GET ignores Origin", async () => {

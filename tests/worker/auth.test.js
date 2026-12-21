@@ -45,7 +45,7 @@ const boss = async () => ({ UserID: 2, Email: "boss@example.com", PasswordHash: 
 const setup = async () => ({ DB: fakeDB({ users: [await ann(), await boss()] }), SESSION_SECRET: SECRET });
 
 const call = (env, method, path, { body, cookie, ip = "1.1.1.1", type = "application/json" } = {}) => {
-  const headers = { "CF-Connecting-IP": ip };
+  const headers = { "CF-Connecting-IP": ip, Origin: "http://x" };
   if (cookie) headers.Cookie = cookie;
   const init = { method, headers };
   if (body !== undefined) { init.body = typeof body === "string" ? body : JSON.stringify(body); headers["Content-Type"] = type; }
