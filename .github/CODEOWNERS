@@ -1,0 +1,9 @@
+# Protected paths: same list as PROTECTED in agents/review.py (tests/test_codeowners.py keeps them equal).
+/.github/          @sidra-naseem
+/AGENTS.md         @sidra-naseem
+/agents/           @sidra-naseem
+/auth.py           @sidra-naseem
+/worker/auth*      @sidra-naseem
+/worker/login*     @sidra-naseem
+/worker/schema*    @sidra-naseem
+/worker/wrangler*  @sidra-naseem
