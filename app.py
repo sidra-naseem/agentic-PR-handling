@@ -310,9 +310,10 @@ def rename_customer(cid):
 @app.delete("/api/customers/<int:cid>")
 @admin_only
 def delete_customer(cid):
-    run("DELETE FROM Routes WHERE CustomerID=?", (cid,))
-    run("DELETE FROM Customers WHERE CustomerID=?", (cid,))
-    return jsonify(ok=True)
+    with db() as con:  # one transaction: routes and customer go together or not at all
+        con.execute("DELETE FROM Routes WHERE CustomerID=?", (cid,))
+        cur = con.execute("DELETE FROM Customers WHERE CustomerID=?", (cid,))
+    return jsonify(ok=True) if cur.rowcount else (jsonify(error="customer not found"), 404)
 
 
 @app.get("/api/routes")
