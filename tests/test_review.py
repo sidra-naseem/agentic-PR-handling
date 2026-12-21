@@ -1,3 +1,4 @@
+import os
 import pytest
 from agents import review as r
 
@@ -166,3 +167,59 @@ def test_limit_is_300_code_lines():
 
 def test_facts_say_what_is_not_counted():
     assert "not counted" in r.facts(f("app.py"), 5)
+
+
+def test_cap_reason_table():
+    assert r.cap_reason(None, 60) and "could not" in r.cap_reason(None, 60).lower()
+    assert "daily" in r.cap_reason(61, 60).lower()
+    assert r.cap_reason(60, 60) is None and r.cap_reason(1, 60) is None
+
+
+def test_runs_today_asks_for_todays_review_runs(monkeypatch):
+    import datetime, types
+    seen = {}
+
+    def fake_gh(path, token, **kw):
+        seen["path"] = path
+        return types.SimpleNamespace(status_code=200, json=lambda: {"total_count": 7})
+    monkeypatch.setattr(r, "gh", fake_gh)
+    assert r.runs_today("o/r", "t", datetime.date(2026, 12, 21)) == 7
+    assert "/repos/o/r/actions/workflows/review.yml/runs" in seen["path"] and "created=>=2026-12-21" in seen["path"]
+
+
+def test_runs_today_is_none_when_the_api_refuses(monkeypatch):
+    import types
+    monkeypatch.setattr(r, "gh", lambda *a, **k: types.SimpleNamespace(status_code=403, json=lambda: {}))
+    assert r.runs_today("o/r", "t") is None
+
+
+@pytest.mark.parametrize("count,model_called,verdict_line", [(61, False, "ESCALATE"), (None, False, "ESCALATE")])
+def test_main_over_the_daily_cap_skips_the_model(monkeypatch, capsys, count, model_called, verdict_line):
+    import sys, types
+    posted = []
+
+    def fake_gh(path, token, **kw):
+        if "/actions/workflows/" in path:
+            return types.SimpleNamespace(status_code=200 if count else 403, json=lambda: {"total_count": count})
+        if path.endswith("/reviews"):
+            posted.append(kw["json"])
+            return types.SimpleNamespace(status_code=200, json=lambda: {})
+        if path.endswith("/files?per_page=100"):
+            return types.SimpleNamespace(status_code=200, json=lambda: rows(("app.py", 3, 0), ("tests/test_a.py", 5, 0)))
+        return types.SimpleNamespace(status_code=200, json=lambda: {"draft": False, "title": "t", "body": "b",
+                                                                    "head": {"sha": "abc"}}, text="DIFF")
+    called = []
+    fake = types.SimpleNamespace(Anthropic=lambda: called.append(1))
+    monkeypatch.setitem(sys.modules, "anthropic", fake)
+    monkeypatch.setattr(r, "gh", fake_gh)
+    for k, v in {"GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "9", "GITHUB_TOKEN": "t"}.items():
+        monkeypatch.setenv(k, v)
+    assert r.main() == 1
+    assert not called and posted and verdict_line in posted[0]["body"]
+    assert "cap" in posted[0]["body"].lower() or "could not" in posted[0]["body"].lower()
+
+
+def test_review_workflow_may_read_actions():
+    text = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                             ".github", "workflows", "review.yml"), encoding="utf-8").read()
+    assert "actions: read" in text
