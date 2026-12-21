@@ -51,3 +51,12 @@ def test_in_process_smoke_runs_the_write_flow():
     r = subprocess.run([sys.executable, "scripts/smoke.py"], cwd=ROOT, capture_output=True, text=True, timeout=60)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "ok   write flow" in r.stdout
+
+
+def test_edit_cannot_move_the_route_off_the_throwaway_customer():
+    """PUT only ever sets COLS; CustomerID and SourceSet are not columns of that update, so the body must not carry them."""
+    call, calls = fake()
+    smoke.write_flow(call)
+    body = next(b for m, p, b in calls if (m, p) == ("PUT", "/api/routes/9"))
+    assert "CustomerID" not in smoke.COLS and "SourceSet" not in smoke.COLS
+    assert set(body) == set(smoke.COLS) and body["Origin"] == "EDT"
