@@ -1,0 +1,53 @@
+import importlib.util, os, subprocess, sys
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location("smoke", os.path.join(ROOT, "scripts", "smoke.py"))
+smoke = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(smoke)
+
+
+def fake(fail_on=None):
+    calls = []
+
+    def call(method, path, body=None):
+        calls.append((method, path, body))
+        if (method, path.split("?")[0].rstrip("0123456789")) == fail_on:
+            return 500, {"error": "boom"}
+        if method == "POST" and path == "/api/customers":
+            return 200, {"id": 5}
+        if method == "GET" and path.startswith("/api/routes"):
+            return 200, [{"RouteID": 9}] if len([c for c in calls if c[1] == "/api/routes" and c[0] == "POST"]) > len([c for c in calls if c[1].endswith("bulk_delete")]) else []
+        return 200, {"ok": True}
+    return call, calls
+
+
+def test_write_flow_sends_each_write_and_cleans_up():
+    call, calls = fake()
+    assert smoke.write_flow(call) == 0
+    sent = [(m, p) for m, p, _ in calls]
+    assert ("POST", "/api/customers") in sent and ("POST", "/api/routes") in sent
+    assert ("PUT", "/api/routes/9") in sent and ("POST", "/api/routes/bulk_delete") in sent
+    assert sent[-1] == ("DELETE", "/api/customers/5")
+    route = next(b for m, p, b in calls if (m, p) == ("POST", "/api/routes"))
+    assert route["CustomerID"] == 5 and route["SourceSet"] == "smoke" and set(smoke.COLS) <= set(route)
+    assert next(b for m, p, b in calls if (m, p) == ("POST", "/api/routes/bulk_delete")) == {"ids": [9]}
+
+
+def test_failed_write_step_fails_the_run_but_still_deletes_the_customer():
+    call, calls = fake(fail_on=("PUT", "/api/routes/"))
+    assert smoke.write_flow(call) == 1
+    assert calls[-1][:2] == ("DELETE", "/api/customers/5")
+
+
+def test_write_flow_creates_only_a_throwaway_customer():
+    call, calls = fake()
+    smoke.write_flow(call)
+    name = next(b for m, p, b in calls if (m, p) == ("POST", "/api/customers"))["name"]
+    assert name.startswith("smoke-") and len(name) > 10
+
+
+def test_in_process_smoke_runs_the_write_flow():
+    r = subprocess.run([sys.executable, "scripts/smoke.py"], cwd=ROOT, capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "ok   write flow" in r.stdout
