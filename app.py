@@ -102,6 +102,11 @@ def audit(event, outcome, email):
     auth.audit(db(), event, outcome, email, request.remote_addr)
 
 
+def audit_change(event, detail):
+    """One AuthEvents row for a successful data change: the actor's email and what was touched (ids and counts only)."""
+    audit(event, f"ok {detail}", g.user[1])
+
+
 def who(row):
     return {"email": row[1], "isAdmin": bool(row[3]), "customerId": row[4]}
 
@@ -291,6 +296,7 @@ def add_customer():
         cur = run("INSERT INTO Customers(CustomerCache) VALUES (?)", (name,))
     except sqlite3.IntegrityError:
         return jsonify(error="customer already exists"), 409
+    audit_change("customer_add", f"id={cur.lastrowid}")
     return jsonify(id=cur.lastrowid)
 
 
@@ -304,16 +310,22 @@ def rename_customer(cid):
         cur = run("UPDATE Customers SET CustomerCache=? WHERE CustomerID=?", (name, cid))
     except sqlite3.IntegrityError:
         return jsonify(error="customer already exists"), 409
-    return jsonify(ok=True) if cur.rowcount else (jsonify(error="customer not found"), 404)
+    if not cur.rowcount:
+        return jsonify(error="customer not found"), 404
+    audit_change("customer_rename", f"id={cid}")
+    return jsonify(ok=True)
 
 
 @app.delete("/api/customers/<int:cid>")
 @admin_only
 def delete_customer(cid):
     with db() as con:  # one transaction: routes and customer go together or not at all
-        con.execute("DELETE FROM Routes WHERE CustomerID=?", (cid,))
+        gone = con.execute("DELETE FROM Routes WHERE CustomerID=?", (cid,)).rowcount
         cur = con.execute("DELETE FROM Customers WHERE CustomerID=?", (cid,))
-    return jsonify(ok=True) if cur.rowcount else (jsonify(error="customer not found"), 404)
+    if not cur.rowcount:
+        return jsonify(error="customer not found"), 404
+    audit_change("customer_delete", f"id={cid} routes={gone}")
+    return jsonify(ok=True)
 
 
 @app.get("/api/routes")
@@ -337,6 +349,7 @@ def add_route():
     except ValueError as e:
         return bad(str(e))
     run(INSERT, vals + [d["CustomerID"], d["SourceSet"], "ui", 0])
+    audit_change("route_add", f"customer={d['CustomerID']}")
     return jsonify(ok=True)
 
 
@@ -352,6 +365,7 @@ def update_route(rid):
     except ValueError as e:
         return bad(str(e))
     run(UPDATE, vals + [rid])
+    audit_change("route_update", f"id={rid}")
     return jsonify(ok=True)
 
 
@@ -360,6 +374,7 @@ def delete_route(rid):
     if not own_route(rid):
         return not_found()
     run("DELETE FROM Routes WHERE RouteID=?", (rid,))
+    audit_change("route_delete", f"id={rid}")
     return jsonify(ok=True)
 
 
@@ -378,6 +393,7 @@ def bulk_delete():
         if mine[0]["n"] != len(ids):
             return not_found()
     run(f"DELETE FROM Routes WHERE RouteID IN ({marks})", ids)
+    audit_change("route_bulk_delete", f"count={len(ids)}")
     return jsonify(ok=True)
 
 
@@ -388,7 +404,9 @@ def export():
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(COLS)
-    w.writerows([r[c] for c in COLS] for r in route_rows(request.args["customer_id"], request.args["version"]))
+    rows = route_rows(request.args["customer_id"], request.args["version"])
+    w.writerows([r[c] for c in COLS] for r in rows)
+    audit_change("export", f"customer={request.args['customer_id']} rows={len(rows)}")
     return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=routes.csv"})
 
 
