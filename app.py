@@ -1,7 +1,8 @@
 """Minimal cache-management API + static UI, backed by cache_data.db."""
-import csv, datetime, functools, io, os, re, sqlite3
+import csv, datetime, functools, io, logging, os, re, sqlite3, uuid
 import auth
 from flask import Flask, Response, g, jsonify, request, session
+from werkzeug.exceptions import HTTPException
 
 DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cache_data.db")
 COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType", "RequestedFlightType",
@@ -13,6 +14,7 @@ COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType"
 STR_COLS = {"Origin", "Destination", "Airlines", "Cabins", "FareTypes", "DayOfWeek", "ReturnDays", "GdsIds"}
 
 app = Flask(__name__, static_folder="static", static_url_path="")
+log = logging.getLogger("cache.app")
 app.config.update(MAX_CONTENT_LENGTH=1_000_000, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                   SESSION_COOKIE_SECURE=auth.cookie_secure(os.environ),
                   PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=8))
@@ -121,10 +123,37 @@ SECURITY_HEADERS = {
 }
 
 
+@app.before_request
+def assign_request_id():
+    """Always generated here: a client-supplied id would be untrusted input in the logs."""
+    g.request_id = uuid.uuid4().hex
+
+
 @app.after_request
 def add_security_headers(resp):
     resp.headers.update(SECURITY_HEADERS)
+    resp.headers["X-Request-ID"] = g.get("request_id", "-")
+    log.info("%s %s %s %s", request.method, request.path, resp.status_code, resp.headers["X-Request-ID"])
     return resp
+
+
+HTTP_ERRORS = {400: "bad request", 413: "request too large"}
+
+
+@app.errorhandler(HTTPException)
+def http_error(e):
+    resp = jsonify(error=HTTP_ERRORS.get(e.code, e.name.lower()))
+    resp.status_code = e.code
+    if e.code == 405 and e.valid_methods:
+        resp.headers["Allow"] = ", ".join(e.valid_methods)
+    return resp
+
+
+@app.errorhandler(Exception)
+def unexpected_error(e):
+    log.error("unhandled error on %s %s (request %s)", request.method, request.path,
+              g.get("request_id", "-"), exc_info=e)
+    return jsonify(error="internal error"), 500
 
 
 PUBLIC = {"/api/login", "/api/logout", "/api/signup", "/api/reset", "/api/me"}
@@ -367,6 +396,7 @@ def debug_enabled():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     app.secret_key = auth.require_secret(os.environ)
     auth.migrate(sqlite3.connect(DB_PATH))
     app.run(debug=debug_enabled())
