@@ -1,5 +1,5 @@
 """Minimal cache-management API + static UI, backed by cache_data.db."""
-import csv, datetime, functools, io, os, sqlite3
+import csv, datetime, functools, io, os, re, sqlite3
 import auth
 from flask import Flask, Response, g, jsonify, request, session
 
@@ -43,8 +43,48 @@ def run(sql, args=()):
     return cur
 
 
+MAX_BULK = 1000
+INT_TEXT = re.compile(r"\s*[+-]?[0-9]+\s*")
+
+
+def to_int(v):
+    """Integers, whole floats and integer strings pass (same rule as the Worker); anything else is None."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, str) and INT_TEXT.fullmatch(v):
+        v = int(v)
+    elif isinstance(v, float) and v.is_integer():
+        v = int(v)
+    return v if isinstance(v, int) and abs(v) < 2**53 else None
+
+
 def values(d):
-    return [d[c] if c in STR_COLS else int(d[c]) for c in COLS]
+    """Route column values in COLS order; ValueError names the first invalid column."""
+    out = []
+    for c in COLS:
+        v = d.get(c)
+        v = v if c in STR_COLS and isinstance(v, str) else None if c in STR_COLS else to_int(v)
+        if v is None:
+            raise ValueError(f"{c} is invalid")
+        out.append(v)
+    return out
+
+
+def bad(msg):
+    return jsonify(error=msg), 400
+
+
+def json_object():
+    d = request.get_json(silent=True)
+    return d if isinstance(d, dict) else None
+
+
+def customer_name():
+    """Trimmed name of 1-100 characters from the body, or None."""
+    d = json_object()
+    name = d.get("name") if d else None
+    name = name.strip() if isinstance(name, str) else ""
+    return name if 0 < len(name) <= 100 else None
 
 
 def route_rows(cid, version):
@@ -215,15 +255,27 @@ def customers():
 @app.post("/api/customers")
 @admin_only
 def add_customer():
-    cur = run("INSERT INTO Customers(CustomerCache) VALUES (?)", (request.json["name"],))
+    name = customer_name()
+    if name is None:
+        return bad("name must be 1-100 characters")
+    try:
+        cur = run("INSERT INTO Customers(CustomerCache) VALUES (?)", (name,))
+    except sqlite3.IntegrityError:
+        return jsonify(error="customer already exists"), 409
     return jsonify(id=cur.lastrowid)
 
 
 @app.put("/api/customers/<int:cid>")
 @admin_only
 def rename_customer(cid):
-    run("UPDATE Customers SET CustomerCache=? WHERE CustomerID=?", (request.json["name"], cid))
-    return jsonify(ok=True)
+    name = customer_name()
+    if name is None:
+        return bad("name must be 1-100 characters")
+    try:
+        cur = run("UPDATE Customers SET CustomerCache=? WHERE CustomerID=?", (name, cid))
+    except sqlite3.IntegrityError:
+        return jsonify(error="customer already exists"), 409
+    return jsonify(ok=True) if cur.rowcount else (jsonify(error="customer not found"), 404)
 
 
 @app.delete("/api/customers/<int:cid>")
@@ -242,15 +294,19 @@ def routes():
 
 @app.post("/api/routes")
 def add_route():
-    d = request.get_json(silent=True)
-    if not isinstance(d, dict):
-        return jsonify(error="JSON object body is required"), 400
+    d = json_object()
+    if d is None:
+        return bad("JSON object body is required")
     for key in ("CustomerID", "SourceSet"):
         if key not in d:
-            return jsonify(error=f"{key} is required"), 400
+            return bad(f"{key} is required")
     if not owns(d["CustomerID"]):
         return not_found()
-    run(INSERT, values(d) + [d["CustomerID"], d["SourceSet"], "ui", 0])
+    try:
+        vals = values(d)
+    except ValueError as e:
+        return bad(str(e))
+    run(INSERT, vals + [d["CustomerID"], d["SourceSet"], "ui", 0])
     return jsonify(ok=True)
 
 
@@ -258,7 +314,14 @@ def add_route():
 def update_route(rid):
     if not own_route(rid):
         return not_found()
-    run(UPDATE, values(request.json) + [rid])
+    d = json_object()
+    if d is None:
+        return bad("JSON object body is required")
+    try:
+        vals = values(d)
+    except ValueError as e:
+        return bad(str(e))
+    run(UPDATE, vals + [rid])
     return jsonify(ok=True)
 
 
@@ -272,13 +335,19 @@ def delete_route(rid):
 
 @app.post("/api/routes/bulk_delete")
 def bulk_delete():
-    ids = request.json["ids"]
+    d = json_object() or {}
+    ids = d.get("ids")
+    if not isinstance(ids, list) or not 0 < len(ids) <= MAX_BULK:
+        return bad(f"ids must be 1-{MAX_BULK} integers")
+    if not all(type(i) is int and i > 0 for i in ids):
+        return bad("ids must be positive integers")
+    ids = list(dict.fromkeys(ids))
+    marks = ",".join("?" * len(ids))
     if not g.user[3]:
-        marks = ",".join("?" * len(ids))
         mine = query(f"SELECT COUNT(*) n FROM Routes WHERE CustomerID=? AND RouteID IN ({marks})", [g.user[4], *ids])
-        if mine[0]["n"] != len(set(ids)):
+        if mine[0]["n"] != len(ids):
             return not_found()
-    run(f"DELETE FROM Routes WHERE RouteID IN ({','.join('?' * len(ids))})", ids)
+    run(f"DELETE FROM Routes WHERE RouteID IN ({marks})", ids)
     return jsonify(ok=True)
 
 
