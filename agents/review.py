@@ -43,7 +43,7 @@ def precheck(files, changed_lines, draft):
     if not names:
         return "ESCALATE", "Empty diff."
     if any(n.startswith(PROTECTED) for n in names):
-        return "ESCALATE", "Touches a protected path (.github/, AGENTS.md, agents/). A human must review."
+        return "ESCALATE", f"Touches a protected path ({', '.join(PROTECTED)}). A human must review."
     if changed_lines > MAX_LINES:
         return "ESCALATE", f"Diff has {changed_lines} changed lines (limit {MAX_LINES})."
     if all(n.endswith(".md") for n in names):
