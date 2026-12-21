@@ -1,0 +1,5 @@
+# Banned footguns (S4): unused names, bugbear bugs, bare or blind except, eval, pickle, global mutable state.
+extend-exclude = ["bugbank"]
+
+[lint]
+select = ["F", "E9", "B", "E722", "BLE001", "S307", "S102", "S301", "PLW0603"]

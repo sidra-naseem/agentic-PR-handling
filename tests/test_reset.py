@@ -1,4 +1,4 @@
-import datetime, importlib.util, os, sqlite3
+import importlib.util, os, sqlite3
 import pytest
 import app as app_module
 import auth

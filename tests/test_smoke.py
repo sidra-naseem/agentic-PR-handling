@@ -1,5 +1,4 @@
 import importlib.util, os, subprocess, sys
-import pytest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 spec = importlib.util.spec_from_file_location("smoke", os.path.join(ROOT, "scripts", "smoke.py"))
