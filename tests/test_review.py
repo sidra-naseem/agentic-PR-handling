@@ -1,3 +1,4 @@
+import pytest
 from agents import review as r
 
 
@@ -12,6 +13,23 @@ def test_precheck_draft_skips():
 def test_precheck_protected_path_escalates():
     assert r.precheck(f(".github/workflows/x.yml"), 5, False)[0] == "ESCALATE"
     assert r.precheck(f("AGENTS.md"), 5, False)[0] == "ESCALATE"
+
+
+@pytest.mark.parametrize("path", ["auth.py", "worker/auth.js", "worker/auth_schema.sql", "worker/login.js",
+                                  "worker/schema.sql", "worker/wrangler.jsonc", "agents/review.py"])
+def test_precheck_auth_schema_and_deploy_config_escalate(path):
+    verdict, reason = r.precheck(f(path), 3, False)
+    assert verdict == "ESCALATE" and "protected" in reason.lower()
+
+
+@pytest.mark.parametrize("path", ["app.py", "worker/index.js", "worker/seed.sql", "scripts/smoke.py", "authors.py"])
+def test_precheck_other_paths_are_not_protected(path):
+    assert r.precheck(f(path, "tests/test_x.py"), 3, False) is None
+
+
+def test_escalation_reason_lists_every_protected_path():
+    reason = r.precheck(f("auth.py"), 3, False)[1]
+    assert all(p in reason for p in r.PROTECTED)
 
 
 def test_precheck_big_diff_escalates():
