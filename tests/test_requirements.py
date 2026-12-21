@@ -18,6 +18,7 @@ def test_checker_accepts_exact_pins_comments_and_blanks():
     assert unpinned(["flask==3.1.2", "# note", "", "  pytest==8.4.2  "]) == []
 
 
-def test_every_requirement_is_pinned_to_an_exact_version():
-    with open(PATH, encoding="utf-8") as f:
+@pytest.mark.parametrize("name", ["requirements.txt", "requirements-dev.txt"])
+def test_every_requirement_is_pinned_to_an_exact_version(name):
+    with open(os.path.join(os.path.dirname(PATH), name), encoding="utf-8") as f:
         assert unpinned(f.read().splitlines()) == []
