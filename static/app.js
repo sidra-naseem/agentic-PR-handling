@@ -23,8 +23,8 @@ async function loadCustomers() {
   opts($("customer"), list, c => c.CustomerID, c => c.CustomerCache);
   if (keep) $("customer").value = keep;
   $("customerList").innerHTML = list.map(c => `<li>${esc(c.CustomerCache)}
-    <button onclick="renameCustomer(${c.CustomerID})">Rename</button>
-    <button onclick="deleteCustomer(${c.CustomerID})">Delete</button></li>`).join("");
+    <button data-act="rename" data-id="${esc(c.CustomerID)}">Rename</button>
+    <button data-act="delete" data-id="${esc(c.CustomerID)}">Delete</button></li>`).join("");
   loadRoutes();
 }
 
@@ -40,7 +40,7 @@ function drawTable() {
   const match = r => cols.every(c => String(r[c]).toLowerCase().includes((filters[c] || "").toLowerCase()));
   const body = rows.filter(match).map(r => `<tr>
     <td><input type="checkbox" class="pick" value="${r.RouteID}"></td>
-    <td><button onclick="editRoute(${r.RouteID})">✎</button> <button onclick="deleteRoute(${r.RouteID})">🗑</button></td>
+    <td><button data-act="edit" data-id="${esc(r.RouteID)}">✎</button> <button data-act="remove" data-id="${esc(r.RouteID)}">🗑</button></td>
     ${cols.map(c => `<td>${esc(r[c])}</td>`).join("")}</tr>`).join("");
   $("table").innerHTML = `<thead><tr><th></th><th>Edit/Delete</th>${head}</tr></thead><tbody>${body}</tbody>`;
 }
@@ -110,6 +110,15 @@ $("loginForm").onsubmit = async e => {
   f.password.value = "";
   $("loginButton").disabled = false;
 };
+
+// Inline handlers are banned by the CSP: buttons carry data-show or data-act and are handled here.
+const ACTIONS = { rename: renameCustomer, delete: deleteCustomer, edit: editRoute, remove: deleteRoute };
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-show], [data-act]");
+  if (!b) return;
+  if (b.dataset.show) show(b.dataset.show);
+  else ACTIONS[b.dataset.act]?.(Number(b.dataset.id));
+});
 
 $("logout").onclick = async () => { await fetch("/api/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); location.reload(); };
 
