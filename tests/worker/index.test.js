@@ -5,7 +5,7 @@ import { makeSession } from "../../worker/auth.js";
 
 // These tests run as a logged-in admin; auth.test.js covers login, the guard and per-customer limits.
 const SECRET = "test-only-session-secret-0123456789";
-const ADMIN = { Cookie: `session=${await makeSession(SECRET, { uid: 1, email: "a@x.com", admin: 1, cid: null })}` };
+const ADMIN = { Origin: "http://x", Cookie: `session=${await makeSession(SECRET, { uid: 1, email: "a@x.com", admin: 1, cid: null })}` };
 const authed = (env) => ({ SESSION_SECRET: SECRET, ...env });
 
 const fakeDB = (rows, fail) => ({
@@ -237,7 +237,7 @@ const routeBody = (extra = {}) => {
   return { ...b, CustomerID: 7, SourceSet: "V1", ...extra };
 };
 const userCookie = async (cid) =>
-  ({ Cookie: `session=${await makeSession(SECRET, { uid: 2, email: "u@x.com", admin: 0, cid })}` });
+  ({ Origin: "http://x", Cookie: `session=${await makeSession(SECRET, { uid: 2, email: "u@x.com", admin: 0, cid })}` });
 const postRoute = (body, db, headers = ADMIN) => worker.fetch(new Request("http://x/api/routes", {
   method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body),
 }), authed({ DB: db }));

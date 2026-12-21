@@ -167,8 +167,10 @@ PUBLIC = {"/api/login", "/api/logout", "/api/signup", "/api/reset", "/api/me"}
 @app.before_request
 def guard():
     origin = request.headers.get("Origin")
-    if request.method in ("POST", "PUT", "DELETE") and origin is not None:
-        if origin != request.host_url.rstrip("/"):
+    if request.method in ("POST", "PUT", "DELETE"):
+        if origin is None and "session" in request.cookies:
+            return jsonify(error="origin header required"), 403
+        if origin is not None and origin != request.host_url.rstrip("/"):
             return jsonify(error="cross-origin request refused"), 403
     if request.path.startswith("/api/") and request.path not in PUBLIC:
         g.user = current_user()
