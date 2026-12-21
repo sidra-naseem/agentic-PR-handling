@@ -101,3 +101,55 @@ def test_a_storage_failure_does_not_break_login_or_signup(client, users):
     assert login(client).status_code == 200
     assert login(client, password="wrong passphrase!").status_code == 401
     assert client.post("/api/logout", json={}).status_code == 200
+
+
+def data_events(admin_client):
+    return [(e["Event"], e["Outcome"], e["Email"]) for e in events() if e["Event"] not in ("login", "logout")]
+
+
+def one_route(admin_client):
+    return admin_client.get("/api/routes?customer_id=1&version=updated").json[0]
+
+
+def test_admin_data_changes_are_audited_with_actor_and_target(admin_client):
+    before = data_events(admin_client)
+    cid = admin_client.post("/api/customers", json={"name": "Audited"}).json["id"]
+    admin_client.put(f"/api/customers/{cid}", json={"name": "Audited2"})
+    row = one_route(admin_client)
+    admin_client.put(f"/api/routes/{row['RouteID']}", json=row)
+    admin_client.post("/api/routes", json=row | {"CustomerID": 1, "SourceSet": "updated"})
+    admin_client.get("/api/export?customer_id=1&version=updated")
+    admin_client.post("/api/routes/bulk_delete", json={"ids": [row["RouteID"]]})
+    admin_client.delete(f"/api/routes/{row['RouteID'] + 1}")
+    admin_client.delete(f"/api/customers/{cid}")
+    new = data_events(admin_client)[len(before):]
+    a = "admin@example.com"
+    assert new == [("customer_add", f"ok id={cid}", a), ("customer_rename", f"ok id={cid}", a),
+                   ("route_update", f"ok id={row['RouteID']}", a), ("route_add", "ok customer=1", a),
+                   ("export", "ok customer=1 rows=3", a), ("route_bulk_delete", "ok count=1", a),
+                   ("route_delete", f"ok id={row['RouteID'] + 1}", a), ("customer_delete", f"ok id={cid} routes=0", a)]
+
+
+def test_rejected_or_failed_requests_are_not_audited_as_changes(admin_client):
+    before = data_events(admin_client)
+    admin_client.post("/api/customers", json={"name": ""})
+    admin_client.delete("/api/customers/999")
+    admin_client.post("/api/routes/bulk_delete", json={"ids": []})
+    assert data_events(admin_client) == before
+
+
+def test_customer_user_delete_is_audited_under_their_email(client, users):
+    login(client)
+    rid = client.get("/api/routes?customer_id=1&version=updated").json[0]["RouteID"]
+    client.delete(f"/api/routes/{rid}")
+    assert (last()["Event"], last()["Outcome"], last()["Email"]) == ("route_delete", f"ok id={rid}", "ann@example.com")
+
+
+def test_audit_storage_failure_does_not_break_the_delete(admin_client):
+    rid = one_route(admin_client)["RouteID"]
+    con = sqlite3.connect(app_module.DB_PATH)
+    con.execute("DROP TABLE AuthEvents")
+    con.commit()
+    con.close()
+    assert admin_client.delete(f"/api/routes/{rid}").status_code == 200
+    assert len(admin_client.get("/api/routes?customer_id=1&version=updated").json) == 1
