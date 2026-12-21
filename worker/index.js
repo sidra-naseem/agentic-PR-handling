@@ -287,9 +287,19 @@ async function handle(request, env) {
 
 export default {
   async fetch(request, env) {
-    const res = await handle(request, env);
+    // Server-generated: a client-sent id would be untrusted text in the logs.
+    const id = crypto.randomUUID().replaceAll("-", "");
+    let res;
+    try {
+      res = await handle(request, env);
+    } catch (err) {
+      console.error(JSON.stringify({ event: "unhandled", id, error: String(err?.message) }));
+      res = json({ error: "internal error" }, 500);
+    }
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+    out.headers.set("X-Request-ID", id);
+    console.log(JSON.stringify({ method: request.method, path: new URL(request.url).pathname, status: out.status, id }));
     return out;
   },
 };
