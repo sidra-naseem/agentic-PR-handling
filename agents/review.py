@@ -11,6 +11,7 @@ MAX_LINES = 300  # counted code lines; tests, docs and generated SQL are free
 UNCOUNTED = ("tests/", "worker/schema.sql", "worker/seed.sql")
 MAX_DIFF_CHARS = 60_000
 MAX_COMMENTS = 3
+MAX_RUNS_PER_DAY = int(os.environ.get("REVIEW_MAX_RUNS_PER_DAY", "60"))  # model reviews cost money per run
 PROTECTED = (".github/", "AGENTS.md", "agents/")
 CODE_EXT = (".py", ".js")
 VERDICTS = ("APPROVE", "REQUEST_CHANGES", "ESCALATE")
@@ -133,12 +134,31 @@ def gh(path, token, **kw):
     return requests.request(kw.pop("method", "GET"), f"https://api.github.com{path}", timeout=30, **kw)
 
 
+def runs_today(repo, token, today=None):
+    """Reviewer workflow runs created today (UTC), from the GitHub API; None if it cannot be read."""
+    day = (today or datetime.datetime.now(datetime.timezone.utc).date()).isoformat()
+    resp = gh(f"/repos/{repo}/actions/workflows/review.yml/runs?created=>={day}&per_page=1", token)
+    return resp.json().get("total_count") if resp.status_code == 200 else None
+
+
+def cap_reason(count, cap):
+    """Why the model must not be called, or None. An unreadable count fails closed."""
+    if count is None:
+        return "Could not read today's reviewer run count, so the model was not called. A human must review."
+    if count > cap:
+        return f"Daily reviewer cap reached ({count} runs today, limit {cap}). A human must review."
+    return None
+
+
 def main():
     repo, pr, token = os.environ["GITHUB_REPOSITORY"], os.environ["PR_NUMBER"], os.environ["GITHUB_TOKEN"]
     info = gh(f"/repos/{repo}/pulls/{pr}", token).json()
     files = gh(f"/repos/{repo}/pulls/{pr}/files?per_page=100", token).json()
     lines = counted_lines(files)
     result = precheck(files, lines, info["draft"])
+    if result is None:
+        blocked = cap_reason(runs_today(repo, token), MAX_RUNS_PER_DAY)
+        result = ("ESCALATE", blocked) if blocked else None
     if result is None:
         diff = gh(f"/repos/{repo}/pulls/{pr}", token, headers={"Accept": "application/vnd.github.diff"}).text
         result = final_verdict(ask_model(info["title"], info["body"] or "", diff, facts(files, lines)), files)
