@@ -238,9 +238,8 @@ function cookieValue(request, name) {
 }
 
 const SECURITY_HEADERS = {
-  // 'unsafe-inline': the UI still uses inline onclick handlers and style attributes.
-  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; " +
-    "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self'; " +
+    "style-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'",
   "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",

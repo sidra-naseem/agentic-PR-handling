@@ -29,3 +29,11 @@ test("security header values", async () => {
   assert.match(h.get("strict-transport-security"), /max-age=/);
   assert.equal(h.get("referrer-policy"), "no-referrer");
 });
+
+test("CSP allows no inline script or style", async () => {
+  const csp = (await call("/api/columns", { Cookie: cookie })).headers.get("content-security-policy");
+  assert.ok(!csp.includes("unsafe-inline") && !csp.includes("unsafe-eval"));
+  for (const d of ["script-src 'self'", "style-src 'self'", "base-uri 'self'", "form-action 'self'", "object-src 'none'"]) {
+    assert.ok(csp.includes(d), d);
+  }
+});
