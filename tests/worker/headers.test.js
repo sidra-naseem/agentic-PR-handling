@@ -38,3 +38,12 @@ test("CSP allows no inline script or style", async () => {
     assert.ok(csp.includes(d), d);
   }
 });
+
+test("the static page's _headers file carries exactly the values the Worker sends", async () => {
+  const text = (await import("node:fs")).readFileSync(new URL("../../static/_headers", import.meta.url), "utf8");
+  const fromFile = Object.fromEntries(text.split(/\r?\n/).filter((l) => /^\s+\S+:/.test(l))
+    .map((l) => [l.slice(0, l.indexOf(":")).trim(), l.slice(l.indexOf(":") + 1).trim()]));
+  const res = await call("/api/columns", { Cookie: cookie });
+  for (const [name, value] of Object.entries(fromFile)) assert.equal(res.headers.get(name), value, name);
+  assert.equal(Object.keys(fromFile).length, 5);
+});

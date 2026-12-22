@@ -1,0 +1,8 @@
+# Security headers for the static page and assets. Cloudflare serves these files without running the Worker,
+# so the Worker's headers never reach them. Keep equal to SECURITY_HEADERS in app.py and worker/index.js (tests check it).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'none'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: geolocation=(), camera=(), microphone=()
