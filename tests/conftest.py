@@ -1,3 +1,4 @@
+import sqlite3
 import pytest
 from werkzeug.security import generate_password_hash
 import auth
@@ -9,6 +10,9 @@ from seed import make_db
 def client(tmp_path, monkeypatch):
     path = str(tmp_path / "test.db")
     make_db(path)
+    con = sqlite3.connect(path)
+    auth.migrate(con)
+    con.close()
     monkeypatch.setattr(app_module, "DB_PATH", path)
     monkeypatch.setattr(app_module.app, "secret_key", "test-only-key-not-a-secret")
     c = app_module.app.test_client()

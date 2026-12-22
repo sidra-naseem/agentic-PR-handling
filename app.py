@@ -162,6 +162,20 @@ def unexpected_error(e):
 
 
 PUBLIC = {"/api/login", "/api/logout", "/api/signup", "/api/reset", "/api/me"}
+THROTTLED_PUBLIC = {"/api/signup", "/api/reset"}
+
+
+def throttle(key, limit, window, event):
+    """A 429 response if key is over its limit, else None. A limiter storage failure never blocks the request."""
+    try:
+        wait = auth.rate_wait(db(), key, limit, window)
+    except sqlite3.Error:
+        log.warning("rate limiter unavailable for event=%s", event)
+        return None
+    if not wait:
+        return None
+    audit(event, "rate_limited", None)
+    return jsonify(error="too many requests, try again later"), 429, {"Retry-After": str(wait)}
 
 
 @app.before_request
@@ -172,10 +186,15 @@ def guard():
             return jsonify(error="origin header required"), 403
         if origin is not None and origin != request.host_url.rstrip("/"):
             return jsonify(error="cross-origin request refused"), 403
+    if request.method == "POST" and request.path in THROTTLED_PUBLIC:
+        ip = request.remote_addr or "unknown"
+        return throttle(f"{request.path}:{ip}", auth.PUBLIC_LIMIT, auth.PUBLIC_WINDOW, request.path.rsplit("/", 1)[1])
     if request.path.startswith("/api/") and request.path not in PUBLIC:
         g.user = current_user()
         if g.user is None:
             return jsonify(error="login required"), 401
+        if request.method in ("POST", "PUT", "DELETE"):
+            return throttle(f"write:{g.user[0]}", auth.WRITE_LIMIT, auth.WRITE_WINDOW, "write")
 
 
 def owns(cid):
