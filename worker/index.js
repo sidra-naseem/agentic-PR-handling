@@ -1,7 +1,7 @@
 // Cloudflare Worker: login, then read endpoints (columns, versions, customers, routes) and customer writes.
 // Every /api route except login, logout and me needs a session. A user sees only their own customer; admin sees all.
 import { readSession } from "./auth.js";
-import { WRITE_LIMIT, WRITE_WINDOW, currentUser, login, logout, rateWait, who } from "./login.js";
+import { WRITE_LIMIT, WRITE_WINDOW, auditChange, currentUser, login, logout, rateWait, who } from "./login.js";
 import { clean } from "./textsafe.js";
 export const COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType", "RequestedFlightType",
   "DayOfWeek", "ReturnDays", "MinAdvanceDays", "MaxAdvanceDays", "IncludeSemiDeferredFares",
@@ -275,6 +275,32 @@ async function handle(request, env) {
       console.error("rate limiter unavailable:", err.message); // a limiter failure never blocks the write
     }
   }
+  const copy = request.clone();
+  const res = await dispatch(request, env, s, pathname, searchParams, key);
+  if (res.status === 200) {
+    const [event, detail] = await describe(copy, pathname, res.clone());
+    if (event) await auditChange(env, s.email, event, detail, request.headers.get("CF-Connecting-IP") || "unknown");
+  }
+  return res;
+}
+
+// Which successful requests are audited, and the ids or counts that identify them (never row content).
+async function describe(request, pathname, res) {
+  const id = pathname.split("/")[3];
+  const read = (r) => r.json().catch(() => ({}));
+  const m = request.method;
+  if (m === "POST" && pathname === "/api/customers") return ["customer_add", `id=${(await read(res)).id}`];
+  if (m === "PUT" && pathname.startsWith("/api/customers/")) return ["customer_rename", `id=${id}`];
+  if (m === "DELETE" && pathname.startsWith("/api/customers/")) return ["customer_delete", `id=${id}`];
+  if (m === "POST" && pathname === "/api/routes") return ["route_add", `customer=${(await read(request)).CustomerID}`];
+  if (m === "PUT" && pathname.startsWith("/api/routes/")) return ["route_update", `id=${id}`];
+  if (m === "DELETE" && pathname.startsWith("/api/routes/")) return ["route_delete", `id=${id}`];
+  if (m === "POST" && pathname === "/api/routes/bulk_delete") return ["route_bulk_delete", `count=${new Set((await read(request)).ids).size}`];
+  if (m === "GET" && pathname === "/api/export") return ["export", `customer=${new URL(request.url).searchParams.get("customer_id")}`];
+  return [null];
+}
+
+async function dispatch(request, env, s, pathname, searchParams, key) {
   const isCustomerWrite = pathname === "/api/customers" || /^\/api\/customers\/[^/]+$/.test(pathname);
   if (isCustomerWrite && request.method !== "GET" && !s.admin) return json({ error: "admin only" }, 403);
   if (request.method === "POST" && pathname === "/api/customers") return addCustomer(request, env);

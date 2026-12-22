@@ -101,6 +101,9 @@ export async function currentUser(env, claims) {
 }
 
 // Logging out ends every session of that user: sessions issued up to now stop working.
+// One AuthEvents row for a successful data change: who, and what was touched (ids and counts only, never row content).
+export const auditChange = (env, email, event, detail, ip) => audit(env, event, `ok ${detail}`, email, ip);
+
 export async function logout(request, env, claims) {
   if (!(request.headers.get("content-type") || "").includes("application/json")) return json({ error: "JSON content type is required" }, 415);
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
