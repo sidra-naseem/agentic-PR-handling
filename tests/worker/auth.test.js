@@ -215,3 +215,18 @@ test("a database failure on login is 503, not a login", async () => {
   const env = { DB: { prepare: () => { throw new Error("boom"); } }, SESSION_SECRET: SECRET };
   assert.equal((await login(env)).status, 503);
 });
+
+test("login treats a lookalike email as the same account", async () => {
+  const env = await setup();
+  const res = await login(env, "ａｎｎ@example.com");
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).email, "ann@example.com");
+});
+
+test("login refuses an email with hidden characters and still counts the failure", async () => {
+  const env = await setup();
+  for (const email of ["ann@example.com​", "ann@example.com‮", "ann\u0000@example.com"]) {
+    assert.equal((await login(env, email)).status, 401);
+  }
+  assert.equal(env.DB.failures.length, 6); // ip and email key for each of the three
+});
