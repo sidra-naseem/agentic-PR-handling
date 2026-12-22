@@ -2,7 +2,7 @@ import collections, json, os, re
 from agents import review_eval as ev
 
 CASES = os.path.join(os.path.dirname(__file__), "fixtures", "review_eval", "cases.json")
-FIXTURE_SHA256 = "03327e08864a4f091002c4c367ccd2eaf43c83e787b789962fc154939e20adc9"  # changing the cases is deliberate: update this and say why in the PR
+FIXTURE_SHA256 = "d0cba022bab74180f312781305d5194daa0af888b1af4135504a8c3c1f4d21d9"  # changing the cases is deliberate: update this and say why in the PR
 
 
 def result(verdict, comments=()):
@@ -156,11 +156,11 @@ def test_report_has_per_category_numbers_and_no_diff_text_or_comments_in_results
 
 def test_wrong_cases_carry_the_reviewers_comments_for_the_log_and_right_ones_do_not():
     def one_miss(c):
-        if c["id"] == "clean-test-weak":
+        if c["id"] == "clean-log-line":
             return result("REQUEST_CHANGES", ["asserts only that a value exists"])
         return perfect(c)
     report = ev.run(ev.load(CASES), one_miss)
-    assert report["notes"] == {"clean-test-weak": ["a.py:1 asserts only that a value exists"]}
+    assert report["notes"] == {"clean-log-line": ["a.py:1 asserts only that a value exists"]}
 
 
 def test_max_cases_bounds_the_run_and_workers_do_not_change_the_answer():
