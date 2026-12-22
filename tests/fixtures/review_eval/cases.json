@@ -363,7 +363,7 @@
     "worker/index.js",
     "tests/worker/index.test.js"
    ],
-   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,6 @@\n+const colValue = (d, c) => (TEXT_COLS.has(c) ? d[c] : toInt(d[c]));\n-    const v = TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]);\n+    const v = colValue(d, c);\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,3 +10,7 @@\n+test(\"an invalid column is still a 400 after the refactor\", async () => {\n+  const res = await postRoute(routeBody({ Origin: null }), writeDB());\n+  assert.equal(res.status, 400);\n+});\n",
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,6 @@\n+const colValue = (d, c) => (TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]));\n-    const v = TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]);\n+    const v = colValue(d, c);\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,3 +10,7 @@\n+test(\"an invalid column is still a 400 after the refactor\", async () => {\n+  const res = await postRoute(routeBody({ Origin: null }), writeDB());\n+  assert.equal(res.status, 400);\n+});\n",
    "split": "dev"
   },
   {
