@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { withUsers } from "./helpers.js";
 import worker from "../../worker/index.js";
 import { makeSession } from "../../worker/auth.js";
 
 const SECRET = "test-only-session-secret-0123456789";
 const cookie = `session=${await makeSession(SECRET, { uid: 1, email: "a@x.com", admin: 1, cid: null })}`;
-const call = (path, headers = {}, env = { SESSION_SECRET: SECRET }) =>
+const call = (path, headers = {}, env = withUsers({ SESSION_SECRET: SECRET })) =>
   worker.fetch(new Request("http://x" + path, { headers }), env);
 
 test("every response has a fresh request id and ignores the client one", async () => {

@@ -14,6 +14,7 @@ const CUSTOMERS = [{ CustomerID: 1, CustomerCache: "Acme" }, { CustomerID: 2, Cu
 function fakeDB({ users = [], failAudit = false } = {}) {
   const db = { users, failures: [], events: [], queries: [] };
   const pick = (sql, a) => {
+    if (/FROM Users WHERE UserID=/.test(sql)) return users.filter((u) => u.UserID === a[0]).map((u) => ({ ...u, SessionsRevokedAt: u.SessionsRevokedAt ?? 0 }));
     if (/FROM Users WHERE Email=/.test(sql)) return users.filter((u) => u.Email.toLowerCase() === String(a[0]).toLowerCase());
     if (/FROM LoginFailures/.test(sql)) return db.failures.filter((f) => f.Key === a[0] && f.At > a[1]).sort((x, y) => x.At - y.At);
     if (/SELECT DISTINCT SourceSet/.test(sql)) return [...new Set(ROUTES.filter((r) => !a.length || r.CustomerID === a[0]).map((r) => ({ SourceSet: r.SourceSet })))];
