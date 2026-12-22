@@ -355,6 +355,13 @@ def routes():
     return jsonify(route_rows(cid, request.args["version"])) if owns(cid) else not_found()
 
 
+@app.get("/api/routes/page")
+def routes_page():
+    page, size = int(request.args.get("page", 1)), int(request.args.get("size", 10))
+    rows = route_rows(request.args["customer_id"], request.args["version"])
+    return jsonify(rows[page * size:(page + 1) * size])
+
+
 @app.post("/api/routes")
 def add_route():
     d = json_object()

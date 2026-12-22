@@ -195,3 +195,9 @@ def test_failed_customer_delete_keeps_its_routes(client):
 
 def test_delete_unknown_customer_is_404(client):
     assert client.delete("/api/customers/999").status_code == 404
+
+
+def test_routes_page_returns_at_most_size_rows(client):
+    url = "/api/routes/page?customer_id=1&version=updated&page=1&size=1"
+    rows = client.get(url).get_json()
+    assert isinstance(rows, list) and len(rows) <= 1
