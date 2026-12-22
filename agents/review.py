@@ -3,7 +3,7 @@
 Plain code decides what it can (size, protected paths, missing tests); the model only judges the diff.
 Exit code 0 = APPROVE, 1 = anything else (so the check blocks the merge).
 """
-import datetime, json, os, sys
+import datetime, json, os, sys, unicodedata
 import requests
 
 MODEL = os.environ.get("REVIEW_MODEL", "claude-haiku-5-5")
@@ -88,9 +88,14 @@ def facts(files, changed_lines, today=None):
             f"Files: {shown}. Tests changed: {tests}. Tests, docs and generated SQL are not counted.")
 
 
+def strip_hidden(text):
+    """Drop invisible and control characters (zero-width, bidi, NUL) that can hide instructions; keep newlines and tabs."""
+    return "".join(c for c in text if c in "\n\r\t" or unicodedata.category(c) not in ("Cc", "Cf", "Co", "Cs", "Zl", "Zp"))
+
+
 def user_message(title, body, diff, facts_text):
-    return (f"<facts>\n{facts_text}\n</facts>\n<pr>\nTitle: {title}\nBody: {body}\n</pr>\n"
-            f"<diff>\n{diff[:MAX_DIFF_CHARS]}\n</diff>")
+    return strip_hidden(f"<facts>\n{facts_text}\n</facts>\n<pr>\nTitle: {title}\nBody: {body}\n</pr>\n"
+                        f"<diff>\n{diff[:MAX_DIFF_CHARS]}\n</diff>")
 
 
 def ask_model(title, body, diff, facts_text=""):

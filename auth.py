@@ -1,6 +1,7 @@
 """Accounts: password hashing, input rules, auth tables, admin creation. No Flask here."""
 import base64, datetime, hashlib, logging, math, re, secrets, sqlite3, time
 from werkzeug.security import check_password_hash, generate_password_hash
+import textsafe
 
 MIN_LEN, MAX_LEN = 12, 128
 RESET_HOURS = 1
@@ -67,7 +68,8 @@ def authenticate(con, email, password):
     """Return the user row for a good email and password, else None. Unknown email costs the same hash check."""
     if not isinstance(email, str) or not isinstance(password, str) or len(password) > MAX_LEN:
         return None
-    row = con.execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", (email,)).fetchone()
+    email = textsafe.clean(email)
+    row = con.execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", (email,)).fetchone() if email else None
     good = verify_password(row[2] if row else DUMMY_HASH, password)
     return row if row and good else None
 
@@ -78,7 +80,9 @@ def clock():
 
 def login_keys(email, ip):
     """Counters a login attempt belongs to: its IP, and its email when there is one."""
-    return [f"ip:{ip}"] + ([f"email:{email.strip().lower()[:254]}"] if isinstance(email, str) else [])
+    if not isinstance(email, str):
+        return [f"ip:{ip}"]
+    return [f"ip:{ip}", f"email:{(textsafe.clean(email) or email).strip().lower()[:254]}"]
 
 
 def blocked_for(con, keys):
@@ -122,7 +126,8 @@ def password_error(password):
 
 
 def email_error(email):
-    if not isinstance(email, str) or len(email) > 254 or not EMAIL.fullmatch(email):
+    email = textsafe.clean(email)
+    if email is None or len(email) > 254 or not EMAIL.fullmatch(email):
         return "a valid email is required"
 
 
@@ -145,6 +150,7 @@ def insert_user(con, email, password, admin, customer_id=None):
     problem = email_error(email) or password_error(password)
     if problem:
         raise AuthError(problem)
+    email = textsafe.clean(email)
     try:
         con.execute("INSERT INTO Users(Email, PasswordHash, IsAdmin, CustomerID) VALUES (?, ?, ?, ?)",
                     (email, hash_password(password), admin, customer_id))
@@ -216,6 +222,7 @@ def add_invite(path, email, customer_id):
     """Allow one email to sign up as a user of one customer."""
     if email_error(email):
         raise AuthError(email_error(email))
+    email = textsafe.clean(email)
     con = sqlite3.connect(path)
     try:
         migrate(con)
@@ -260,7 +267,8 @@ def reset_password(con, email, token, password):
     problem = password_error(password)
     if problem:
         raise AuthError(problem)
-    if not isinstance(email, str) or not isinstance(token, str):
+    email = textsafe.clean(email)
+    if email is None or not isinstance(token, str):
         raise BadToken("invalid or expired token")
     row = con.execute("SELECT u.UserID FROM ResetTokens t JOIN Users u ON u.UserID = t.UserID"
                       " WHERE t.TokenHash=? AND u.Email=? AND t.ExpiresAt>?",
@@ -277,6 +285,7 @@ def create_user(con, email, password):
     problem = email_error(email) or password_error(password)
     if problem:
         raise AuthError(problem)
+    email = textsafe.clean(email)
     if con.execute("SELECT 1 FROM Users WHERE Email=?", (email,)).fetchone():
         raise Duplicate("user already exists")
     invite = con.execute("SELECT CustomerID FROM Invites WHERE Email=?", (email,)).fetchone()

@@ -1,6 +1,7 @@
 """Minimal cache-management API + static UI, backed by cache_data.db."""
 import csv, datetime, functools, io, logging, os, re, sqlite3, uuid
 import auth
+import textsafe
 from flask import Flask, Response, g, jsonify, request, session
 from werkzeug.exceptions import HTTPException
 
@@ -65,7 +66,7 @@ def values(d):
     out = []
     for c in COLS:
         v = d.get(c)
-        v = v if c in STR_COLS and isinstance(v, str) else None if c in STR_COLS else to_int(v)
+        v = textsafe.clean(v) if c in STR_COLS else to_int(v)
         if v is None:
             raise ValueError(f"{c} is invalid")
         out.append(v)
@@ -85,7 +86,7 @@ def customer_name():
     """Trimmed name of 1-100 characters from the body, or None."""
     d = json_object()
     name = d.get("name") if d else None
-    name = name.strip() if isinstance(name, str) else ""
+    name = (textsafe.clean(name) or "").strip()
     return name if 0 < len(name) <= 100 else None
 
 
