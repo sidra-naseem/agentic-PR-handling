@@ -12,10 +12,11 @@ const authed = (env) => withUsers({ SESSION_SECRET: SECRET, ...env });
 const fakeDB = (rows, fail) => ({
   sql: null,
   prepare(sql) {
-    this.sql = sql;
+    const audit = /AuthEvents/.test(sql); // the audit row must not hide the query under test
+    if (!audit) this.sql = sql;
     const stmt = {
       bind: (...args) => {
-        this.args = args;
+        if (!audit) this.args = args;
         return stmt;
       },
       all: async () => {
@@ -121,7 +122,7 @@ const writeDB = ({ fail, changes = 1, lastId = 5 } = {}) => {
     };
     stmt.run = async () => {
       check();
-      db.calls.push(stmt);
+      if (!/AuthEvents/.test(sql)) db.calls.push(stmt); // audit rows are covered by audit.test.js
       return { meta: { changes, last_row_id: lastId } };
     };
     return stmt;
