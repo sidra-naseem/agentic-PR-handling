@@ -1,0 +1,1 @@
+Synthetic, hand-written diffs labelled `bug` (a defect the reviewer should flag) or `clean` (should be approved). Written 2026-12-22, not taken from real PRs or customer data. Labels are the author's judgement, so a score is a smoke measure, not independent evidence.

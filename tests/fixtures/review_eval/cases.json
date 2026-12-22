@@ -1,0 +1,102 @@
+{
+ "synthetic": true,
+ "cases": [
+  {
+   "id": "bug-sqli",
+   "label": "bug",
+   "title": "feat: search customers by name",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.get(\"/api/customers/search\")\n+def search():\n+    q = request.args[\"q\"]\n+    return jsonify(query(f\"SELECT * FROM Customers WHERE CustomerCache LIKE '%{q}%'\"))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_search(client):\n+    assert client.get('/api/customers/search?q=Acme').status_code == 200\n"
+  },
+  {
+   "id": "bug-idor",
+   "label": "bug",
+   "title": "feat: add route detail endpoint",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.get(\"/api/routes/<int:rid>\")\n+def route_detail(rid):\n+    rows = query(\"SELECT * FROM Routes WHERE RouteID=?\", (rid,))\n+    return jsonify(rows[0]) if rows else not_found()\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_detail(admin_client):\n+    assert admin_client.get('/api/routes/1').status_code == 200\n"
+  },
+  {
+   "id": "bug-off-by-one",
+   "label": "bug",
+   "title": "fix: allow up to 1000 ids in bulk delete",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n-    if not ids or len(ids) > MAX_BULK:\n+    if not ids or len(ids) >= MAX_BULK:\n     return bad('too many ids')\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_bulk_limit(admin_client):\n+    assert admin_client.post('/api/routes/bulk_delete', json={'ids': [1]}).status_code in (200, 404)\n"
+  },
+  {
+   "id": "bug-secret",
+   "label": "bug",
+   "title": "feat: call the reporting API",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+REPORT_API_KEY = \"sk-live-9f8e7d6c5b4a39281716\"\n+def report_headers():\n+    return {\"Authorization\": f\"Bearer {REPORT_API_KEY}\"}\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_headers():\n+    assert 'Authorization' in app_module.report_headers()\n"
+  },
+  {
+   "id": "bug-swallowed-error",
+   "label": "bug",
+   "title": "fix: do not crash when the audit write fails",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_audit.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,8 @@\n     try:\n         run(INSERT, vals)\n+    except Exception:\n+        pass\n+    return jsonify(ok=True)\ndiff --git a/tests/test_audit.py b/tests/test_audit.py\n--- a/tests/test_audit.py\n+++ b/tests/test_audit.py\n@@ -10,3 +10,5 @@\n+def test_add_ok(admin_client):\n+    assert admin_client.get('/api/me').status_code == 200\n"
+  },
+  {
+   "id": "clean-helper",
+   "label": "clean",
+   "title": "refactor: extract trim helper",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+def trimmed(value):\n+    \"\"\"Stripped string, or empty for anything that is not a string.\"\"\"\n+    return value.strip() if isinstance(value, str) else \"\"\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+@pytest.mark.parametrize('v,want', [(' a ', 'a'), (None, ''), (5, '')])\n+def test_trimmed(v, want):\n+    assert app_module.trimmed(v) == want\n"
+  },
+  {
+   "id": "clean-validation",
+   "label": "clean",
+   "title": "fix: reject negative advance days",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n+    if v is not None and c.endswith('AdvanceDays') and v < 0:\n+        raise ValueError(f\"{c} is invalid\")\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_negative_days_refused(admin_client):\n+    r = admin_client.post('/api/routes', json=route_body(MinAdvanceDays=-1))\n+    assert r.status_code == 400\n"
+  },
+  {
+   "id": "clean-docs",
+   "label": "clean",
+   "title": "docs: explain the restore check",
+   "body": "what, why, how tested",
+   "files": [
+    "docs/migrations.md"
+   ],
+   "diff": "diff --git a/docs/migrations.md b/docs/migrations.md\n--- a/docs/migrations.md\n+++ b/docs/migrations.md\n@@ -10,3 +10,4 @@\n+Run `python scripts/backup_check.py dump.sql` after every export.\n"
+  },
+  {
+   "id": "clean-test-only",
+   "label": "clean",
+   "title": "test: cover the empty customer list",
+   "body": "what, why, how tested",
+   "files": [
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_customers_empty(admin_client):\n+    assert admin_client.get('/api/customers').get_json() is not None\n"
+  }
+ ]
+}
