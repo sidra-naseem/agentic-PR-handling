@@ -1,7 +1,7 @@
 // Cloudflare Worker: login, then read endpoints (columns, versions, customers, routes) and customer writes.
 // Every /api route except login, logout and me needs a session. A user sees only their own customer; admin sees all.
 import { readSession } from "./auth.js";
-import { currentUser, login, logout, who } from "./login.js";
+import { WRITE_LIMIT, WRITE_WINDOW, currentUser, login, logout, rateWait, who } from "./login.js";
 import { clean } from "./textsafe.js";
 export const COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType", "RequestedFlightType",
   "DayOfWeek", "ReturnDays", "MinAdvanceDays", "MaxAdvanceDays", "IncludeSemiDeferredFares",
@@ -10,7 +10,7 @@ export const COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes",
   "PassengerCountInfant", "IncludeAdditionalFareTypesNDCAPBL", "IncludeRestrictiveFareTypesNDCAPBL",
   "IncludeFlexibleFareTypesNDCAPBL", "IncludeDeferredFares", "GdsIds", "InstantSearchEnabled"];
 
-const json = (body, status = 200) => Response.json(body, { status });
+const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers });
 
 async function rows(env, name, sql, params = []) {
   try {
@@ -267,6 +267,14 @@ async function handle(request, env) {
   }
   if (!s) return json({ error: "login required" }, 401);
   if (key === "GET /api/me") return json(who(s));
+  if (["POST", "PUT", "DELETE"].includes(request.method)) {
+    try {
+      const wait = await rateWait(env, `write:${claims.uid}`, WRITE_LIMIT, WRITE_WINDOW);
+      if (wait) return json({ error: "too many requests, try again later" }, 429, { "Retry-After": String(wait) });
+    } catch (err) {
+      console.error("rate limiter unavailable:", err.message); // a limiter failure never blocks the write
+    }
+  }
   const isCustomerWrite = pathname === "/api/customers" || /^\/api\/customers\/[^/]+$/.test(pathname);
   if (isCustomerWrite && request.method !== "GET" && !s.admin) return json({ error: "admin only" }, 403);
   if (request.method === "POST" && pathname === "/api/customers") return addCustomer(request, env);

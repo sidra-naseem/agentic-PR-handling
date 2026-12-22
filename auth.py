@@ -6,6 +6,9 @@ import textsafe
 MIN_LEN, MAX_LEN = 12, 128
 RESET_HOURS = 1
 MAX_FAILS, WINDOW = 5, 15 * 60
+PUBLIC_LIMIT, PUBLIC_WINDOW = 10, 3600  # signup and reset, per IP
+WRITE_LIMIT, WRITE_WINDOW = 120, 60  # data changes, per user
+MAX_RATE_WINDOW = 3600
 PBKDF2_ITERATIONS = 100_000  # the most Cloudflare Workers allow
 EMAIL = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 SCHEMA = """
@@ -35,6 +38,8 @@ MIGRATIONS = [
               "DROP TABLE IF EXISTS ResetTokens; DROP TABLE IF EXISTS LoginFailures; DROP TABLE IF EXISTS Invites;"),
     Migration(2, "session revocation", "ALTER TABLE Users ADD COLUMN SessionsRevokedAt INTEGER NOT NULL DEFAULT 0;",
               "ALTER TABLE Users DROP COLUMN SessionsRevokedAt;"),
+    Migration(3, "rate hits", "CREATE TABLE IF NOT EXISTS RateHits (Key TEXT NOT NULL, At REAL NOT NULL);",
+              "DROP TABLE IF EXISTS RateHits;"),
 ]
 
 log = logging.getLogger("auth")
@@ -117,6 +122,19 @@ def record_failure(con, keys):
     con.execute("DELETE FROM LoginFailures WHERE At<=?", (now - WINDOW,))
     con.executemany("INSERT INTO LoginFailures(Key, At) VALUES (?, ?)", [(k, now) for k in keys])
     con.commit()
+
+
+def rate_wait(con, key, limit, window):
+    """Count one hit on key; seconds to wait if it already has `limit` hits in the last `window` seconds, else 0."""
+    now = clock()
+    con.execute("DELETE FROM RateHits WHERE At<=?", (now - MAX_RATE_WINDOW,))
+    times = [r[0] for r in con.execute("SELECT At FROM RateHits WHERE Key=? AND At>? ORDER BY At", (key, now - window))]
+    if len(times) >= limit:
+        con.commit()
+        return math.ceil(times[0] + window - now)
+    con.execute("INSERT INTO RateHits(Key, At) VALUES (?, ?)", (key, now))
+    con.commit()
+    return 0
 
 
 def clear_failures(con, keys):

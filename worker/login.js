@@ -78,6 +78,19 @@ export async function login(request, env) {
   }
 }
 
+export const WRITE_LIMIT = 120; // data changes per user per minute; mirrors auth.py
+export const WRITE_WINDOW = 60;
+
+// Counts one hit on key; seconds to wait if it already has `limit` hits in the last `window` seconds, else 0.
+export async function rateWait(env, key, limit, window) {
+  const now = Date.now() / 1000;
+  await run(env, "DELETE FROM RateHits WHERE At<=?", [now - 3600]);
+  const rows = await all(env, "SELECT At FROM RateHits WHERE Key=? AND At>? ORDER BY At", [key, now - window]);
+  if (rows.length >= limit) return Math.ceil(rows[0].At + window - now);
+  await run(env, "INSERT INTO RateHits(Key, At) VALUES (?, ?)", [key, now]);
+  return 0;
+}
+
 // Re-reads the user on every request, so a deleted user, a changed role or a revoked session takes effect at once.
 // Returns the session as the database sees it, or null. Throws if D1 is down (the caller answers 503).
 export async function currentUser(env, claims) {
