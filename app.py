@@ -307,6 +307,12 @@ def customers():
     return jsonify(query("SELECT * FROM Customers" + where + " ORDER BY CustomerCache", args))
 
 
+@app.get("/api/customers/<int:cid>")
+def get_customer(cid):
+    rows = query("SELECT * FROM Customers WHERE CustomerID=?", (cid,))
+    return (jsonify(rows[0]), 200) if rows else (jsonify(error="customer not found"), 404)
+
+
 @app.post("/api/customers")
 @admin_only
 def add_customer():
