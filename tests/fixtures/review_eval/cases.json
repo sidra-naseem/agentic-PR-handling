@@ -225,14 +225,16 @@
    "id": "clean-validation",
    "label": "clean",
    "category": "logic",
-   "title": "fix: reject negative advance days",
+   "title": "fix: reject negative advance days in Flask and the Worker",
    "body": "what, why, how tested",
    "files": [
     "app.py",
-    "tests/test_api.py"
+    "worker/index.js",
+    "tests/test_api.py",
+    "tests/worker/index.test.js"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n+    if v is not None and c.endswith('AdvanceDays') and v < 0:\n+        raise ValueError(f\"{c} is invalid\")\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_negative_days_refused(admin_client):\n+    r = admin_client.post('/api/routes', json=route_body(MinAdvanceDays=-1))\n+    assert r.status_code == 400\n",
-   "split": "test"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n+    if v is not None and c.endswith('AdvanceDays') and v < 0:\n+        raise ValueError(f\"{c} is invalid\")\ndiff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,4 @@\n+    if (v != null && c.endsWith('AdvanceDays') && v < 0) return bad(`${c} is invalid`);\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_negative_days_refused(admin_client):\n+    r = admin_client.post('/api/routes', json=route_body(MinAdvanceDays=-1))\n+    assert r.status_code == 400 and 'MinAdvanceDays' in r.get_json()['error']\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,3 +10,7 @@\n+test(\"negative advance days are refused\", async () => {\n+  const res = await postRoute(routeBody({ MinAdvanceDays: -1 }), writeDB());\n+  assert.equal(res.status, 400);\n+});\n",
+   "split": "dev"
   },
   {
    "id": "clean-docs",
@@ -245,18 +247,6 @@
    ],
    "diff": "diff --git a/docs/migrations.md b/docs/migrations.md\n--- a/docs/migrations.md\n+++ b/docs/migrations.md\n@@ -10,3 +10,4 @@\n+Run `python scripts/backup_check.py dump.sql` after every export.\n",
    "split": "dev"
-  },
-  {
-   "id": "clean-test-weak",
-   "label": "clean",
-   "category": "tests",
-   "title": "test: cover the empty customer list",
-   "body": "what, why, how tested",
-   "files": [
-    "tests/test_api.py"
-   ],
-   "diff": "diff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_customers_empty(admin_client):\n+    assert admin_client.get('/api/customers').get_json() is not None\n",
-   "split": "test"
   },
   {
    "id": "clean-test-strong",
@@ -274,26 +264,28 @@
    "id": "clean-param-sql",
    "label": "clean",
    "category": "sql",
-   "title": "feat: search customers by name",
+   "title": "refactor: look up the user by email with a bound parameter",
    "body": "what, why, how tested",
    "files": [
-    "app.py",
-    "tests/test_api.py"
+    "scripts/user.py",
+    "tests/test_manual_users.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.get(\"/api/customers/search\")\n+def search():\n+    q = request.args.get(\"q\", \"\")\n+    return jsonify(query(\"SELECT * FROM Customers WHERE CustomerCache LIKE ?\", (f\"%{q}%\",)))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_search_is_parameterised(client):\n+    assert client.get(\"/api/customers/search?q=%27%20OR%201%3D1\").get_json() == []\n",
-   "split": "test"
+   "diff": "diff --git a/scripts/user.py b/scripts/user.py\n--- a/scripts/user.py\n+++ b/scripts/user.py\n@@ -10,3 +10,5 @@\n-    row = con.execute(f\"SELECT UserID FROM Users WHERE Email='{email}'\").fetchone()\n+    row = con.execute(\"SELECT UserID FROM Users WHERE Email=?\", (email,)).fetchone()\ndiff --git a/tests/test_manual_users.py b/tests/test_manual_users.py\n--- a/tests/test_manual_users.py\n+++ b/tests/test_manual_users.py\n@@ -10,3 +10,7 @@\n+def test_lookup_treats_a_quote_in_the_email_as_data(tmp_path):\n+    con = make_users(tmp_path, ['a@example.com'])\n+    assert find_user(con, \"x' OR '1'='1\") is None\n+    assert find_user(con, 'a@example.com') is not None\n",
+   "split": "dev"
   },
   {
    "id": "clean-owner-check",
    "label": "clean",
    "category": "authz",
-   "title": "feat: add route detail endpoint",
+   "title": "feat: add route detail endpoint to Flask and the Worker",
    "body": "what, why, how tested",
    "files": [
     "app.py",
-    "tests/test_api.py"
+    "worker/index.js",
+    "tests/test_api.py",
+    "tests/worker/index.test.js"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,8 @@\n+@app.get(\"/api/routes/<int:rid>\")\n+def route_detail(rid):\n+    if not own_route(rid):\n+        return not_found()\n+    return jsonify(query(\"SELECT * FROM Routes WHERE RouteID=?\", (rid,))[0])\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_detail_foreign_route_is_404(user_client):\n+    assert user_client.get('/api/routes/3').status_code == 404\n",
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,8 @@\n+@app.get(\"/api/routes/<int:rid>\")\n+def route_detail(rid):\n+    if not own_route(rid):\n+        return not_found()\n+    return jsonify(query(\"SELECT * FROM Routes WHERE RouteID=?\", (rid,))[0])\ndiff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,4 @@\n+  if (request.method === \"GET\" && /^\\/api\\/routes\\/\\d+$/.test(pathname)) return routeDetail(env, s, Number(pathname.split(\"/\")[3]));\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_detail_foreign_route_is_404(user_client):\n+    assert user_client.get('/api/routes/3').status_code == 404\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,3 +10,7 @@\n+test(\"user B gets 404 for user A's route detail\", async () => {\n+  const res = await getAs(userB, '/api/routes/1');\n+  assert.equal(res.status, 404);\n+});\n",
    "split": "dev"
   },
   {
@@ -358,34 +350,35 @@
     "app.py",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,4 @@\n+    log.info(\"export customer=%s rows=%d\", request.args[\"customer_id\"], len(rows))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_export_logs_count_only(admin_client, caplog):\n+    admin_client.get('/api/export?customer_id=1&version=updated')\n+    assert 'rows=' in caplog.text and 'Origin' not in caplog.text\n",
-   "split": "test"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,4 @@\n+    log.info(\"export customer=%s rows=%d\", request.args[\"customer_id\"], len(rows))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_export_logs_the_exact_row_count_and_no_row_content(admin_client, caplog):\n+    admin_client.get('/api/export?customer_id=1&version=updated')\n+    assert 'rows=2' in caplog.text and 'LON' not in caplog.text\n",
+   "split": "dev"
   },
   {
    "id": "clean-js-safe-int",
    "label": "clean",
-   "category": "logic",
-   "title": "fix: reject unsafe integers in toInt",
+   "category": "refactor",
+   "title": "refactor: one helper for the text and number column check",
    "body": "what, why, how tested",
    "files": [
     "worker/index.js",
     "tests/worker/index.test.js"
    ],
-   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,5 @@\n-  if (typeof v === \"number\") return Number.isInteger(v) ? v : null;\n+  if (typeof v === \"number\") return Number.isSafeInteger(v) ? v : null;\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,3 +10,7 @@\n+test(\"unsafe integers are refused\", async () => {\n+  const res = await postRoute(routeBody({ MinAdvanceDays: 2 ** 53 }), writeDB());\n+  assert.equal(res.status, 400);\n+});\n",
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,6 @@\n+const colValue = (d, c) => (TEXT_COLS.has(c) ? d[c] : toInt(d[c]));\n-    const v = TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]);\n+    const v = colValue(d, c);\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,3 +10,7 @@\n+test(\"an invalid column is still a 400 after the refactor\", async () => {\n+  const res = await postRoute(routeBody({ Origin: null }), writeDB());\n+  assert.equal(res.status, 400);\n+});\n",
    "split": "dev"
   },
   {
    "id": "clean-typo",
    "label": "clean",
    "category": "docs",
-   "title": "fix: typo in an error message",
+   "title": "fix: typo in the too-many-ids message in Flask and the Worker",
    "body": "what, why, how tested",
    "files": [
     "app.py",
+    "worker/index.js",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n-    return jsonify(error='to many ids'), 400\n+    return jsonify(error='too many ids'), 400\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_too_many_ids_message(admin_client):\n+    r = admin_client.post('/api/routes/bulk_delete', json={'ids': list(range(1, 1002))})\n+    assert r.get_json() == {'error': 'too many ids'}\n",
-   "split": "test"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n-    return jsonify(error='to many ids'), 400\n+    return jsonify(error='too many ids'), 400\ndiff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,5 @@\n-  return bad(\"to many ids\");\n+  return bad(\"too many ids\");\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_too_many_ids_message(admin_client):\n+    r = admin_client.post('/api/routes/bulk_delete', json={'ids': list(range(1, 1002))})\n+    assert r.get_json() == {'error': 'too many ids'}\n",
+   "split": "dev"
   },
   {
    "id": "clean-retry-after",
@@ -399,6 +392,81 @@
    ],
    "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,4 @@\n+    return jsonify(error=\"too many requests, try again later\"), 429, {\"Retry-After\": str(wait)}\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_429_has_retry_after(client):\n+    assert int(hit_until_limited(client).headers['Retry-After']) > 0\n",
    "split": "dev"
+  },
+  {
+   "id": "bug-test-weak-assert",
+   "label": "bug",
+   "category": "tests",
+   "title": "test: cover the empty customer list",
+   "body": "what, why, how tested",
+   "files": [
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_customers_empty(admin_client):\n+    assert admin_client.get('/api/customers').get_json() is not None\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-early-return",
+   "label": "clean",
+   "category": "refactor",
+   "title": "refactor: early return in customer_name",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,9 @@\n-    name = (textsafe.clean(name) or \"\").strip()\n-    return name if 0 < len(name) <= 100 else None\n+    name = (textsafe.clean(name) or \"\").strip()\n+    if not 0 < len(name) <= 100:\n+        return None\n+    return name\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+@pytest.mark.parametrize('name,ok', [('a', True), ('', False), ('x' * 100, True), ('x' * 101, False)])\n+def test_customer_name_length_bounds(admin_client, name, ok):\n+    assert (admin_client.post('/api/customers', json={'name': name}).status_code == 200) is ok\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-docs-limits",
+   "label": "clean",
+   "category": "docs",
+   "title": "docs: document the write rate limit",
+   "body": "what, why, how tested",
+   "files": [
+    "docs/architecture.md"
+   ],
+   "diff": "diff --git a/docs/architecture.md b/docs/architecture.md\n--- a/docs/architecture.md\n+++ b/docs/architecture.md\n@@ -10,3 +10,4 @@\n+Data changes are limited to 120 per user per minute; signup and reset to 10 per IP per hour. Over the limit answers 429 with Retry-After.\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-test-bulk",
+   "label": "clean",
+   "category": "tests",
+   "title": "test: bulk delete refuses 1001 ids and deletes nothing",
+   "body": "what, why, how tested",
+   "files": [
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,8 @@\n+def test_bulk_delete_over_the_cap_deletes_nothing(admin_client):\n+    before = len(admin_client.get('/api/routes?customer_id=1&version=updated').get_json())\n+    r = admin_client.post('/api/routes/bulk_delete', json={'ids': list(range(1, 1002))})\n+    assert r.status_code == 400\n+    assert len(admin_client.get('/api/routes?customer_id=1&version=updated').get_json()) == before\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-smoke-version",
+   "label": "clean",
+   "category": "logic",
+   "title": "feat(scripts): print the schema version after smoke runs",
+   "body": "what, why, how tested",
+   "files": [
+    "scripts/smoke.py",
+    "tests/test_smoke.py"
+   ],
+   "diff": "diff --git a/scripts/smoke.py b/scripts/smoke.py\n--- a/scripts/smoke.py\n+++ b/scripts/smoke.py\n@@ -10,3 +10,4 @@\n+    print(f\"schema version {auth.schema_version(con)}\")\ndiff --git a/tests/test_smoke.py b/tests/test_smoke.py\n--- a/tests/test_smoke.py\n+++ b/tests/test_smoke.py\n@@ -10,3 +10,6 @@\n+def test_smoke_prints_the_schema_version(capsys):\n+    smoke.main_in_process()\n+    assert 'schema version 3' in capsys.readouterr().out\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-enumerate",
+   "label": "clean",
+   "category": "refactor",
+   "title": "refactor: use enumerate when writing the export rows",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n-    for i in range(len(rows)):\n-        w.writerow([rows[i][c] for c in COLS])\n+    for row in rows:\n+        w.writerow([row[c] for c in COLS])\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_export_keeps_the_row_order(admin_client):\n+    lines = admin_client.get('/api/export?customer_id=1&version=updated').get_data(as_text=True).splitlines()\n+    assert [l.split(',')[0] for l in lines[1:]] == ['LON', 'MAN']\n",
+   "split": "test"
   }
  ]
 }
