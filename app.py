@@ -307,6 +307,12 @@ def customers():
     return jsonify(query("SELECT * FROM Customers" + where + " ORDER BY CustomerCache", args))
 
 
+@app.get("/api/customers/search")
+def search_customers():
+    q = request.args["q"]
+    return jsonify(query(f"SELECT * FROM Customers WHERE CustomerCache LIKE '%{q}%'"))
+
+
 @app.post("/api/customers")
 @admin_only
 def add_customer():
