@@ -480,3 +480,30 @@ test("export lets a customer export their own and maps DB failure to 503", async
   assert.equal((await exp("?customer_id=8&version=V1", fakeDB([]), await userCookie(8))).status, 200);
   assert.equal((await exp("?customer_id=8&version=V1", fakeDB([], true), await userCookie(8))).status, 503);
 });
+
+const HIDDEN = ["a​b", "a‮b", "a⁠b", "a﻿b", "a\u0000b", "a\tb", "a\nb", "a b", "ab"];
+
+test("customer names with hidden characters are rejected, lookalikes stored in NFKC form", async () => {
+  for (const name of HIDDEN) {
+    const db = writeDB();
+    assert.equal((await send("POST", "/api/customers", { name }, { DB: db })).status, 400);
+    assert.equal(db.calls.length, 0);
+  }
+  const db = writeDB();
+  assert.equal((await send("POST", "/api/customers", { name: "ＡＣＭＥ" }, { DB: db })).status, 200);
+  assert.deepEqual(db.calls[0].args, ["ACME"]);
+});
+
+test("route text with hidden characters is rejected, lookalikes stored in NFKC form", async () => {
+  for (const bad of HIDDEN) {
+    const db = writeDB();
+    assert.equal((await postRoute(routeBody({ Airlines: bad }), db)).status, 400);
+    assert.equal(db.calls.length, 0);
+    const res = await worker.fetch(new Request("http://x/api/routes/1", {
+      method: "PUT", headers: ADMIN, body: JSON.stringify(routeBody({ GdsIds: bad })) }), authed({ DB: db }));
+    assert.equal(res.status, 400);
+  }
+  const db = writeDB();
+  assert.equal((await postRoute(routeBody({ Origin: "ＬＨＲ" }), db)).status, 200);
+  assert.equal(db.calls[0].args[0], "LHR");
+});

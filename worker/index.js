@@ -2,6 +2,7 @@
 // Every /api route except login, logout and me needs a session. A user sees only their own customer; admin sees all.
 import { readSession } from "./auth.js";
 import { login, logout, who } from "./login.js";
+import { clean } from "./textsafe.js";
 export const COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType", "RequestedFlightType",
   "DayOfWeek", "ReturnDays", "MinAdvanceDays", "MaxAdvanceDays", "IncludeSemiDeferredFares",
   "IncludeAlternateRoutes", "IncludeCorporateFares", "IncludeBaggageOnlyFares",
@@ -79,7 +80,7 @@ async function parseName(request) {
     return { err: bad("body must be JSON") };
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) return { err: bad("body must be an object") };
-  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const name = (clean(body.name) ?? "").trim();
   if (!name || name.length > 100) return { err: bad("name must be 1-100 characters") };
   return { name };
 }
@@ -151,7 +152,7 @@ async function addRoute(request, env, s) {
   if (!owns(s, d.CustomerID)) return json({ error: "not found" }, 404);
   const vals = [];
   for (const c of COLS) {
-    const v = TEXT_COLS.has(c) ? d[c] : toInt(d[c]);
+    const v = TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]);
     if (v == null || (TEXT_COLS.has(c) && typeof v !== "string")) return bad(`${c} is invalid`);
     vals.push(v);
   }
@@ -193,7 +194,7 @@ async function updateRoute(request, env, s, id) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return bad("body must be an object");
   const vals = [];
   for (const c of COLS) {
-    const v = TEXT_COLS.has(c) ? d[c] : toInt(d[c]);
+    const v = TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]);
     if (v == null || (TEXT_COLS.has(c) && typeof v !== "string")) return bad(`${c} is invalid`);
     vals.push(v);
   }

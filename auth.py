@@ -1,6 +1,7 @@
 """Accounts: password hashing, input rules, auth tables, admin creation. No Flask here."""
-import base64, datetime, hashlib, logging, math, re, secrets, sqlite3, time
+import base64, datetime, hashlib, logging, math, re, secrets, sqlite3, time, typing
 from werkzeug.security import check_password_hash, generate_password_hash
+import textsafe
 
 MIN_LEN, MAX_LEN = 12, 128
 RESET_HOURS = 1
@@ -17,7 +18,22 @@ CREATE TABLE IF NOT EXISTS ResetTokens (TokenHash TEXT PRIMARY KEY, UserID INTEG
 CREATE TABLE IF NOT EXISTS LoginFailures (Key TEXT NOT NULL, At REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS Invites (Email TEXT PRIMARY KEY COLLATE NOCASE, CustomerID INTEGER NOT NULL);
 """
+VERSIONS_TABLE = """CREATE TABLE IF NOT EXISTS SchemaMigrations (Version INTEGER PRIMARY KEY, Name TEXT NOT NULL,
+    AppliedAt TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);"""
 
+
+class Migration(typing.NamedTuple):
+    version: int
+    name: str
+    up: str
+    down: str
+
+
+# Numbered from 1, never edited once released; a change is a new entry with its own down script.
+MIGRATIONS = [
+    Migration(1, "auth tables", SCHEMA, "DROP TABLE IF EXISTS Users; DROP TABLE IF EXISTS AuthEvents; "
+              "DROP TABLE IF EXISTS ResetTokens; DROP TABLE IF EXISTS LoginFailures; DROP TABLE IF EXISTS Invites;"),
+]
 
 log = logging.getLogger("auth")
 
@@ -67,7 +83,8 @@ def authenticate(con, email, password):
     """Return the user row for a good email and password, else None. Unknown email costs the same hash check."""
     if not isinstance(email, str) or not isinstance(password, str) or len(password) > MAX_LEN:
         return None
-    row = con.execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", (email,)).fetchone()
+    email = textsafe.clean(email)
+    row = con.execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", (email,)).fetchone() if email else None
     good = verify_password(row[2] if row else DUMMY_HASH, password)
     return row if row and good else None
 
@@ -78,7 +95,9 @@ def clock():
 
 def login_keys(email, ip):
     """Counters a login attempt belongs to: its IP, and its email when there is one."""
-    return [f"ip:{ip}"] + ([f"email:{email.strip().lower()[:254]}"] if isinstance(email, str) else [])
+    if not isinstance(email, str):
+        return [f"ip:{ip}"]
+    return [f"ip:{ip}", f"email:{(textsafe.clean(email) or email).strip().lower()[:254]}"]
 
 
 def blocked_for(con, keys):
@@ -122,7 +141,8 @@ def password_error(password):
 
 
 def email_error(email):
-    if not isinstance(email, str) or len(email) > 254 or not EMAIL.fullmatch(email):
+    email = textsafe.clean(email)
+    if email is None or len(email) > 254 or not EMAIL.fullmatch(email):
         return "a valid email is required"
 
 
@@ -133,18 +153,59 @@ def require_secret(env):
     return key
 
 
-def migrate(con):
-    """Create missing auth tables and add columns an older database lacks."""
-    con.executescript(SCHEMA)
-    if "CustomerID" not in [r[1] for r in con.execute("PRAGMA table_info(Users)")]:
+def schema_version(con):
+    """Highest applied migration; 0 for a database that has none recorded."""
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='SchemaMigrations'").fetchone():
+        return 0
+    return con.execute("SELECT COALESCE(MAX(Version), 0) FROM SchemaMigrations").fetchone()[0]
+
+
+def _run(con, script, record):
+    """Run a script and its bookkeeping row in one transaction: all of it or none of it."""
+    try:
+        con.executescript(f"BEGIN; {script} {record}; COMMIT;")
+    except sqlite3.Error:
+        if con.in_transaction:
+            con.execute("ROLLBACK")
+        raise
+
+
+def _adopt_legacy(con):
+    """A database made before versions were recorded may lack Users.CustomerID; add it, keep every row."""
+    has_users = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='Users'").fetchone()
+    if has_users and "CustomerID" not in [r[1] for r in con.execute("PRAGMA table_info(Users)")]:
         con.execute("ALTER TABLE Users ADD COLUMN CustomerID INTEGER")
         con.commit()
+
+
+def migrate(con, target=None):
+    """Apply pending migrations in order, up to target (default: the latest). Each one is atomic."""
+    target = len(MIGRATIONS) if target is None else target
+    if not 0 <= target <= len(MIGRATIONS):
+        raise AuthError(f"unknown schema version {target}")
+    con.executescript(VERSIONS_TABLE)
+    current = schema_version(con)
+    if current == 0:
+        _adopt_legacy(con)
+    for m in MIGRATIONS[current:target]:
+        _run(con, m.up, f"INSERT INTO SchemaMigrations(Version, Name) VALUES ({m.version}, '{m.name}')")
+
+
+def rollback(con, target):
+    """Undo migrations, newest first, until the schema is at target. Destructive: back up first."""
+    con.executescript(VERSIONS_TABLE)
+    current = schema_version(con)
+    if not 0 <= target <= current:
+        raise AuthError(f"cannot roll back to {target} from {current}")
+    for m in reversed(MIGRATIONS[target:current]):
+        _run(con, m.down, f"DELETE FROM SchemaMigrations WHERE Version={m.version}")
 
 
 def insert_user(con, email, password, admin, customer_id=None):
     problem = email_error(email) or password_error(password)
     if problem:
         raise AuthError(problem)
+    email = textsafe.clean(email)
     try:
         con.execute("INSERT INTO Users(Email, PasswordHash, IsAdmin, CustomerID) VALUES (?, ?, ?, ?)",
                     (email, hash_password(password), admin, customer_id))
@@ -216,6 +277,7 @@ def add_invite(path, email, customer_id):
     """Allow one email to sign up as a user of one customer."""
     if email_error(email):
         raise AuthError(email_error(email))
+    email = textsafe.clean(email)
     con = sqlite3.connect(path)
     try:
         migrate(con)
@@ -260,7 +322,8 @@ def reset_password(con, email, token, password):
     problem = password_error(password)
     if problem:
         raise AuthError(problem)
-    if not isinstance(email, str) or not isinstance(token, str):
+    email = textsafe.clean(email)
+    if email is None or not isinstance(token, str):
         raise BadToken("invalid or expired token")
     row = con.execute("SELECT u.UserID FROM ResetTokens t JOIN Users u ON u.UserID = t.UserID"
                       " WHERE t.TokenHash=? AND u.Email=? AND t.ExpiresAt>?",
@@ -277,6 +340,7 @@ def create_user(con, email, password):
     problem = email_error(email) or password_error(password)
     if problem:
         raise AuthError(problem)
+    email = textsafe.clean(email)
     if con.execute("SELECT 1 FROM Users WHERE Email=?", (email,)).fetchone():
         raise Duplicate("user already exists")
     invite = con.execute("SELECT CustomerID FROM Invites WHERE Email=?", (email,)).fetchone()
