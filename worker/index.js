@@ -1,7 +1,7 @@
 // Cloudflare Worker: login, then read endpoints (columns, versions, customers, routes) and customer writes.
 // Every /api route except login, logout and me needs a session. A user sees only their own customer; admin sees all.
 import { readSession } from "./auth.js";
-import { login, logout, who } from "./login.js";
+import { currentUser, login, logout, who } from "./login.js";
 import { clean } from "./textsafe.js";
 export const COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType", "RequestedFlightType",
   "DayOfWeek", "ReturnDays", "MinAdvanceDays", "MaxAdvanceDays", "IncludeSemiDeferredFares",
@@ -256,8 +256,15 @@ async function handle(request, env) {
   }
   const key = `${request.method} ${pathname}`;
   if (key === "POST /api/login") return login(request, env);
-  const s = await readSession(env.SESSION_SECRET, cookieValue(request, "session"));
-  if (key === "POST /api/logout") return logout(request, env, s);
+  const claims = await readSession(env.SESSION_SECRET, cookieValue(request, "session"));
+  if (key === "POST /api/logout") return logout(request, env, claims);
+  let s = null;
+  try {
+    s = claims && (await currentUser(env, claims));
+  } catch (err) {
+    console.error("session check failed:", err.message);
+    return unavailable();
+  }
   if (!s) return json({ error: "login required" }, 401);
   if (key === "GET /api/me") return json(who(s));
   const isCustomerWrite = pathname === "/api/customers" || /^\/api\/customers\/[^/]+$/.test(pathname);

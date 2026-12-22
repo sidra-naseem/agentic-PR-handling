@@ -99,3 +99,15 @@ def test_worker_migrations_match_the_flask_schema_and_every_one_has_a_rollback()
     for p in reversed(downs):
         worker.executescript(p.read_text(encoding="utf-8"))
     assert tables(worker) == {}
+
+
+def test_the_worker_session_check_runs_against_the_migrated_schema():
+    import re
+    sql = re.search(r'"(SELECT Email, IsAdmin, CustomerID, SessionsRevokedAt FROM Users WHERE UserID=\?)"',
+                    (WORKER / "login.js").read_text(encoding="utf-8")).group(1)
+    worker = sqlite3.connect(":memory:")
+    for p in sorted((WORKER / "migrations").glob("*.sql")):
+        worker.executescript(p.read_text(encoding="utf-8"))
+    worker.execute("INSERT INTO Users(Email, PasswordHash, IsAdmin) VALUES ('a@example.com', 'x', 0)")
+    assert worker.execute(sql, (1,)).fetchall() == [("a@example.com", 0, None, 0)]
+    assert worker.execute(sql, (99,)).fetchall() == []

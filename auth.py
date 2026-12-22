@@ -33,6 +33,8 @@ class Migration(typing.NamedTuple):
 MIGRATIONS = [
     Migration(1, "auth tables", SCHEMA, "DROP TABLE IF EXISTS Users; DROP TABLE IF EXISTS AuthEvents; "
               "DROP TABLE IF EXISTS ResetTokens; DROP TABLE IF EXISTS LoginFailures; DROP TABLE IF EXISTS Invites;"),
+    Migration(2, "session revocation", "ALTER TABLE Users ADD COLUMN SessionsRevokedAt INTEGER NOT NULL DEFAULT 0;",
+              "ALTER TABLE Users DROP COLUMN SessionsRevokedAt;"),
 ]
 
 log = logging.getLogger("auth")

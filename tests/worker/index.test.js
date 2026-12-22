@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import worker, { COLS } from "../../worker/index.js";
 import { makeSession } from "../../worker/auth.js";
+import { users, withUsers } from "./helpers.js";
 
 // These tests run as a logged-in admin; auth.test.js covers login, the guard and per-customer limits.
 const SECRET = "test-only-session-secret-0123456789";
 const ADMIN = { Origin: "http://x", Cookie: `session=${await makeSession(SECRET, { uid: 1, email: "a@x.com", admin: 1, cid: null })}` };
-const authed = (env) => ({ SESSION_SECRET: SECRET, ...env });
+const authed = (env) => withUsers({ SESSION_SECRET: SECRET, ...env });
 
 const fakeDB = (rows, fail) => ({
   sql: null,
@@ -236,8 +237,8 @@ const routeBody = (extra = {}) => {
   for (const c of COLS) b[c] = TEXT.includes(c) ? "x" : "3";
   return { ...b, CustomerID: 7, SourceSet: "V1", ...extra };
 };
-const userCookie = async (cid) =>
-  ({ Origin: "http://x", Cookie: `session=${await makeSession(SECRET, { uid: 2, email: "u@x.com", admin: 0, cid })}` });
+const userCookie = async (cid) => (users.set(2, { Email: "u@x.com", IsAdmin: 0, CustomerID: cid, SessionsRevokedAt: 0 }),
+  { Origin: "http://x", Cookie: `session=${await makeSession(SECRET, { uid: 2, email: "u@x.com", admin: 0, cid })}` });
 const postRoute = (body, db, headers = ADMIN) => worker.fetch(new Request("http://x/api/routes", {
   method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body),
 }), authed({ DB: db }));

@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { withUsers } from "./helpers.js";
 import worker from "../../worker/index.js";
 import { makeSession } from "../../worker/auth.js";
 
 const SECRET = "test-only-session-secret-0123456789";
 const cookie = `session=${await makeSession(SECRET, { uid: 1, email: "a@x.com", admin: 1, cid: null })}`;
-const env = (extra = {}) => ({ SESSION_SECRET: SECRET, ...extra });
+const env = (extra = {}) => withUsers({ SESSION_SECRET: SECRET, ...extra });
 const call = (path, headers = {}, e = env()) => worker.fetch(new Request("http://x" + path, { headers }), e);
 const failingDB = { prepare: () => ({ bind: () => ({ all: async () => { throw new Error("boom"); } }) }) };
 const NAMES = ["content-security-policy", "strict-transport-security", "x-content-type-options",

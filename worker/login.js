@@ -78,8 +78,28 @@ export async function login(request, env) {
   }
 }
 
-export async function logout(request, env, session) {
+// Re-reads the user on every request, so a deleted user, a changed role or a revoked session takes effect at once.
+// Returns the session as the database sees it, or null. Throws if D1 is down (the caller answers 503).
+export async function currentUser(env, claims) {
+  if (!Number.isInteger(claims.uid)) return null;
+  const [u] = await all(env, "SELECT Email, IsAdmin, CustomerID, SessionsRevokedAt FROM Users WHERE UserID=?", [claims.uid]);
+  if (!u || (u.SessionsRevokedAt > 0 && (claims.iat ?? 0) <= u.SessionsRevokedAt)) return null;
+  return { email: u.Email, admin: u.IsAdmin ? 1 : 0, cid: u.CustomerID };
+}
+
+// Logging out ends every session of that user: sessions issued up to now stop working.
+export async function logout(request, env, claims) {
   if (!(request.headers.get("content-type") || "").includes("application/json")) return json({ error: "JSON content type is required" }, 415);
-  await audit(env, "logout", "ok", session && session.email, request.headers.get("CF-Connecting-IP") || "unknown");
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  if (claims && Number.isInteger(claims.uid)) {
+    try {
+      await run(env, "UPDATE Users SET SessionsRevokedAt=? WHERE UserID=?", [Date.now(), claims.uid]);
+    } catch (err) {
+      console.error("logout revoke failed:", err.message);
+      await audit(env, "logout", "failed", claims.email, ip);
+      return json({ error: "logout could not be completed, try again" }, 503, { "Set-Cookie": cookie("", 0) });
+    }
+  }
+  await audit(env, "logout", "ok", claims && claims.email, ip);
   return json({ ok: true }, 200, { "Set-Cookie": cookie("", 0) });
 }

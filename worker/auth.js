@@ -38,9 +38,9 @@ export async function verifyPassword(stored, password) {
 const hmacKey = (secret, usage) =>
   crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [usage]);
 
-// A session is base64url(claims JSON with exp).base64url(HMAC-SHA256). Claims are signed, not secret.
+// A session is base64url(claims JSON with iat in ms and exp in s).base64url(HMAC-SHA256). Claims are signed, not secret.
 export async function makeSession(secret, claims, ttl = SESSION_SECONDS, now = Date.now() / 1000) {
-  const body = b64u(enc.encode(JSON.stringify({ ...claims, exp: Math.floor(now + ttl) })));
+  const body = b64u(enc.encode(JSON.stringify({ ...claims, iat: Math.floor(now * 1000), exp: Math.floor(now + ttl) })));
   const mac = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret, "sign"), enc.encode(body)));
   return `${body}.${b64u(mac)}`;
 }
