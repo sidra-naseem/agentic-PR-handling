@@ -315,6 +315,11 @@ async function dispatch(request, env, s, pathname, searchParams, key) {
   if (request.method === "GET" && pathname === "/api/customers") return customers(env, s);
   if (request.method === "GET" && pathname === "/api/routes") return routes(env, searchParams, s);
   if (request.method === "GET" && pathname === "/api/export") return exportRoutes(env, searchParams, s);
+  if (request.method === "GET" && pathname === "/api/customers/search") {
+    const q = searchParams.get("q");
+    const r = await env.DB.prepare(`SELECT * FROM Customers WHERE CustomerCache LIKE '%${q}%'`).all();
+    return json(r.results);
+  }
   if (key === "POST /api/routes") return addRoute(request, env, s);
   if (key === "POST /api/routes/bulk_delete") return bulkDelete(request, env, s);
   const rm = pathname.match(/^\/api\/routes\/([^/]+)$/);

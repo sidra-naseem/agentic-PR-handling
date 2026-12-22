@@ -509,3 +509,10 @@ test("route text with hidden characters is rejected, lookalikes stored in NFKC f
   assert.equal((await postRoute(routeBody({ Origin: "ＬＨＲ" }), db)).status, 200);
   assert.equal(db.calls[0].args[0], "LHR");
 });
+
+
+test("search customers by name", async () => {
+  const db = fakeDB([{ CustomerCache: "Acme_WH001" }]);
+  const res = await worker.fetch(new Request("http://x/api/customers/search?q=Acme", { headers: ADMIN }), authed({ DB: db }));
+  assert.equal(res.status, 200);
+});
