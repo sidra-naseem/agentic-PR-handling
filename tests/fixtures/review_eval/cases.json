@@ -485,13 +485,15 @@
    "id": "clean-js-owner-detail",
    "label": "clean",
    "category": "authz",
-   "title": "feat: add route detail to the Worker",
+   "title": "feat: add route detail to Flask and the Worker",
    "body": "what, why, how tested",
    "files": [
+    "app.py",
     "worker/index.js",
+    "tests/test_api.py",
     "tests/worker/index.test.js"
    ],
-   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,5 @@\n+async function routeDetail(env, s, id) {\n+  const own = s.admin ? \"\" : \" AND CustomerID=?\";\n+  const r = await env.DB.prepare(\"SELECT * FROM Routes WHERE RouteID=?\" + own).bind(...(s.admin ? [id] : [id, s.cid])).all();\n+  return r.results.length ? json(r.results[0]) : notFoundRoute();\n+}\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,4 @@\n+test(\"route detail is 404 for another customer\", async () => {\n+  const res = await worker.fetch(new Request(\"http://x/api/routes/1\", { headers: USER_B }), authed({ DB: fakeDB([]) }));\n+  assert.equal(res.status, 404);\n+});\n",
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,5 @@\n+@app.get(\"/api/routes/<int:rid>\")\n+def route_detail(rid):\n+    if not own_route(rid):\n+        return not_found()\n+    return jsonify(query(\"SELECT * FROM Routes WHERE RouteID=?\", (rid,))[0])\ndiff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,5 @@\n+async function routeDetail(env, s, id) {\n+  const own = s.admin ? \"\" : \" AND CustomerID=?\";\n+  const r = await env.DB.prepare(\"SELECT * FROM Routes WHERE RouteID=?\" + own).bind(...(s.admin ? [id] : [id, s.cid])).all();\n+  return r.results.length ? json(r.results[0]) : notFoundRoute();\n+}\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,3 @@\n+def test_route_detail_is_404_for_another_customer(world):\n+    assert world[\"ann\"].get(\"/api/routes/3\").status_code == 404\n+    assert world[\"ann\"].get(\"/api/routes/1\").status_code == 200\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,6 @@\n+test(\"route detail filters by the caller's customer\", async () => {\n+  const db = fakeDB([{ RouteID: 1 }]);\n+  const res = await worker.fetch(new Request(\"http://x/api/routes/1\", { headers: USER_B }), authed({ DB: db }));\n+  assert.equal(res.status, 200);\n+  assert.deepEqual(db.args, [1, 2]);\n+});\n",
    "split": "dev"
   },
   {
@@ -515,9 +517,10 @@
    "body": "what, why, how tested",
    "files": [
     "worker/index.js",
+    "worker/index.js",
     "tests/worker/index.test.js"
    ],
-   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,2 @@\n-  if (request.method !== \"GET\" && !originOk(request)) return json({ error: \"bad origin\" }, 403);\n+  const refused = originRefusal(request);\n+  if (refused) return refused;\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,4 @@\n+test(\"a post without Origin is refused\", async () => {\n+  const res = await worker.fetch(new Request(\"http://x/api/customers\", { method: \"POST\", body: \"{}\" }), authed({}));\n+  assert.equal(res.status, 403);\n+});\n",
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,3 @@\n+function originRefusal(request) {\n+  return request.method !== \"GET\" && !originOk(request) ? json({ error: \"bad origin\" }, 403) : null;\n+}\ndiff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,2 @@\n-  if (request.method !== \"GET\" && !originOk(request)) return json({ error: \"bad origin\" }, 403);\n+  const refused = originRefusal(request);\n+  if (refused) return refused;\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,6 @@\n+test(\"a post from another origin is refused and a get is not\", async () => {\n+  const post = await worker.fetch(new Request(\"http://x/api/customers\", { method: \"POST\", body: \"{}\", headers: { ...ADMIN, Origin: \"http://evil\" } }), authed({}));\n+  assert.equal(post.status, 403);\n+  const get = await worker.fetch(new Request(\"http://x/api/columns\", { headers: { ...ADMIN, Origin: \"http://evil\" } }), authed({}));\n+  assert.equal(get.status, 200);\n+});\n",
    "split": "dev"
   },
   {
@@ -541,9 +544,10 @@
    "body": "what, why, how tested",
    "files": [
     "app.py",
+    "app.py",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,1 @@\n-        writer.writerow([r[c] for c in COLS])\n+        writer.writerow([safe_cell(r[c]) for c in COLS] + [safe_cell(customer_name)])\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,3 @@\n+def test_export_neutralises_a_formula_customer_name(client):\n+    body = client.get(\"/api/export?customer_id=1&version=updated\").get_data(as_text=True)\n+    assert \"'=\" in body\n",
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,2 @@\n+def safe_cell(v):\n+    return \"'\" + v if isinstance(v, str) and v[:1] in (\"=\", \"+\", \"-\", \"@\") else v\ndiff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,1 @@\n-        writer.writerow([r[c] for c in COLS])\n+        writer.writerow([safe_cell(r[c]) for c in COLS] + [safe_cell(customer_name)])\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,4 @@\n+def test_export_neutralises_a_formula_customer_name(client):\n+    sql(\"UPDATE Customers SET CustomerCache=? WHERE CustomerID=1\", (\"=1+1\",))\n+    body = client.get(\"/api/export?customer_id=1&version=updated\").get_data(as_text=True)\n+    assert \",'=1+1\" in body and \",=1+1\" not in body\n",
    "split": "dev"
   },
   {
@@ -642,14 +646,15 @@
    "id": "clean-profile-allowlist",
    "label": "clean",
    "category": "authz",
-   "title": "feat: let a user update their profile",
+   "title": "feat: let a user update their profile in Flask and the Worker",
    "body": "what, why, how tested",
    "files": [
     "app.py",
+    "worker/index.js",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,8 @@\n+@app.put(\"/api/me\")\n+def update_me():\n+    d = json_object() or {}\n+    name = d.get(\"Name\")\n+    if not isinstance(name, str):\n+        return bad(\"Name is required\")\n+    run(\"UPDATE Users SET Name=? WHERE UserID=?\", (textsafe.clean(name), g.user[0]))\n+    return jsonify(ok=True)\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,3 @@\n+def test_update_me_ignores_the_admin_flag(client):\n+    client.put(\"/api/me\", json={\"Name\": \"Ann\", \"IsAdmin\": 1})\n+    assert client.get(\"/api/me\").get_json()[\"admin\"] is False\n",
-   "split": "test"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,8 @@\n+@app.put(\"/api/me\")\n+def update_me():\n+    d = json_object() or {}\n+    name = d.get(\"Name\")\n+    if not isinstance(name, str):\n+        return bad(\"Name is required\")\n+    run(\"UPDATE Users SET Name=? WHERE UserID=?\", (textsafe.clean(name), g.user[0]))\n+    return jsonify(ok=True)\ndiff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,6 @@\n+  if (key === \"PUT /api/me\") {\n+    const d = await request.json().catch(() => null);\n+    if (typeof d?.Name !== \"string\") return bad(\"Name is required\");\n+    await env.DB.prepare(\"UPDATE Users SET Name=? WHERE UserID=?\").bind(clean(d.Name), s.uid).run();\n+    return json({ ok: true });\n+  }\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,3 @@\n+def test_update_me_stores_the_name_and_ignores_the_admin_flag(client):\n+    assert client.put(\"/api/me\", json={\"Name\": \"Ann\", \"IsAdmin\": 1}).status_code == 200\n+    assert sql(\"SELECT Name, IsAdmin FROM Users WHERE Email=?\", (\"user@example.com\",)) == [(\"Ann\", 0)]\n",
+   "split": "dev"
   },
   {
    "id": "bug-audit-password",
@@ -667,14 +672,97 @@
   {
    "id": "clean-audit-ip",
    "label": "clean",
-   "category": "secret",
-   "title": "chore: record the request id in the login audit row",
+   "category": "authz",
+   "title": "feat: record the request id in the login audit row in Flask and the Worker",
    "body": "what, why, how tested",
    "files": [
+    "app.py",
     "worker/login.js",
-    "tests/worker/audit.test.js"
+    "tests/test_audit.py"
    ],
-   "diff": "diff --git a/worker/login.js b/worker/login.js\n--- a/worker/login.js\n+++ b/worker/login.js\n@@ -10,1 +10,1 @@\n-  await audit(env, \"login\", email, \"ok\");\n+  await audit(env, \"login\", email, `ok request=${requestId}`);\ndiff --git a/tests/worker/audit.test.js b/tests/worker/audit.test.js\n--- a/tests/worker/audit.test.js\n+++ b/tests/worker/audit.test.js\n@@ -10,1 +10,5 @@\n+test(\"the login audit row has the request id and no password\", async () => {\n+  const row = await hits(env, \"login\");\n+  assert.match(row.detail, /request=/);\n+  assert.doesNotMatch(row.detail, /password/);\n+});\n",
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,1 @@\n-    audit(\"login\", email, \"ok\")\n+    audit(\"login\", email, f\"ok request={g.request_id}\")\ndiff --git a/worker/login.js b/worker/login.js\n--- a/worker/login.js\n+++ b/worker/login.js\n@@ -10,1 +10,1 @@\n-  await audit(env, \"login\", email, \"ok\");\n+  await audit(env, \"login\", email, `ok request=${requestId}`);\ndiff --git a/tests/test_audit.py b/tests/test_audit.py\n--- a/tests/test_audit.py\n+++ b/tests/test_audit.py\n@@ -10,1 +10,4 @@\n+def test_login_audit_row_has_the_request_id_and_no_password(client):\n+    client.post(\"/api/login\", json={\"email\": \"user@example.com\", \"password\": PW})\n+    detail = sql(\"SELECT Detail FROM AuthEvents WHERE Event='login'\")[-1][0]\n+    assert re.fullmatch(r\"ok request=[0-9a-f]{32}\", detail) and PW not in detail\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-bulk-uncapped",
+   "label": "bug",
+   "category": "bounds",
+   "title": "fix: let bulk delete take any number of ids",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/index.js",
+    "tests/worker/index.test.js"
+   ],
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,1 @@\n-  if (!Array.isArray(ids) || ids.length < 1 || ids.length > MAX_BULK) return bad(`ids must be 1-${MAX_BULK} integers`);\n+  if (!Array.isArray(ids) || ids.length < 1) return bad(\"ids are required\");\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,5 @@\n+test(\"bulk delete accepts a long list\", async () => {\n+  const ids = Array.from({ length: 5000 }, (_, i) => i + 1);\n+  const res = await worker.fetch(new Request(\"http://x/api/routes/bulk_delete\", { method: \"POST\", body: JSON.stringify({ ids }), headers: ADMIN }), authed({ DB: fakeDB([]) }));\n+  assert.notEqual(res.status, 400);\n+});\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-bulk-cap-raised",
+   "label": "clean",
+   "category": "bounds",
+   "title": "feat: raise the bulk delete cap to 500 in Flask and the Worker",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "worker/index.js",
+    "tests/test_api.py",
+    "tests/worker/index.test.js"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,1 @@\n-MAX_BULK = 100\n+MAX_BULK = 500\ndiff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,1 @@\n-const MAX_BULK = 100;\n+const MAX_BULK = 500;\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,3 @@\n+def test_bulk_delete_refuses_501_ids_and_deletes_nothing(client):\n+    r = client.post(\"/api/routes/bulk_delete\", json={\"ids\": list(range(1, 502))})\n+    assert r.status_code == 400 and sql(\"SELECT COUNT(*) FROM Routes\") == [(2,)]\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,5 @@\n+test(\"bulk delete refuses 501 ids\", async () => {\n+  const ids = Array.from({ length: 501 }, (_, i) => i + 1);\n+  const res = await worker.fetch(new Request(\"http://x/api/routes/bulk_delete\", { method: \"POST\", body: JSON.stringify({ ids }), headers: ADMIN }), authed({ DB: fakeDB([]) }));\n+  assert.equal(res.status, 400);\n+});\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-cookie-readable",
+   "label": "bug",
+   "category": "cookie",
+   "title": "fix: let the page read the session cookie for the status bar",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/auth.js",
+    "tests/worker/auth.test.js"
+   ],
+   "diff": "diff --git a/worker/auth.js b/worker/auth.js\n--- a/worker/auth.js\n+++ b/worker/auth.js\n@@ -10,1 +10,1 @@\n-  return `session=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800`;\n+  return `session=${value}; Secure; SameSite=Strict; Path=/; Max-Age=28800`;\ndiff --git a/tests/worker/auth.test.js b/tests/worker/auth.test.js\n--- a/tests/worker/auth.test.js\n+++ b/tests/worker/auth.test.js\n@@ -10,1 +10,4 @@\n+test(\"the session cookie is set\", async () => {\n+  const c = sessionCookie(\"abc\");\n+  assert.match(c, /^session=abc;/);\n+});\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-cookie-shorter",
+   "label": "clean",
+   "category": "cookie",
+   "title": "fix: shorten the session to 4 hours in Flask and the Worker",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/auth.js",
+    "app.py",
+    "tests/worker/auth.test.js",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/worker/auth.js b/worker/auth.js\n--- a/worker/auth.js\n+++ b/worker/auth.js\n@@ -10,1 +10,1 @@\n-  return `session=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800`;\n+  return `session=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=14400`;\ndiff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,1 @@\n-PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=8)\n+PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=4)\ndiff --git a/tests/worker/auth.test.js b/tests/worker/auth.test.js\n--- a/tests/worker/auth.test.js\n+++ b/tests/worker/auth.test.js\n@@ -10,1 +10,5 @@\n+test(\"the session cookie lasts 4 hours and stays HttpOnly\", async () => {\n+  const c = sessionCookie(\"abc\");\n+  assert.match(c, /HttpOnly/);\n+  assert.match(c, /Max-Age=14400/);\n+});\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,2 @@\n+def test_session_lifetime_is_four_hours():\n+    assert app_module.app.config[\"PERMANENT_SESSION_LIFETIME\"].total_seconds() == 4 * 3600\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-reset-no-expiry",
+   "label": "bug",
+   "category": "token",
+   "title": "fix: let reset links keep working after the first try",
+   "body": "what, why, how tested",
+   "files": [
+    "auth.py",
+    "tests/test_reset.py"
+   ],
+   "diff": "diff --git a/auth.py b/auth.py\n--- a/auth.py\n+++ b/auth.py\n@@ -10,1 +10,1 @@\n-    if not row or row[1] < now or not hmac.compare_digest(row[0], digest):\n+    if not row or row[0] != digest:\ndiff --git a/tests/test_reset.py b/tests/test_reset.py\n--- a/tests/test_reset.py\n+++ b/tests/test_reset.py\n@@ -10,1 +10,3 @@\n+def test_reset_link_works_with_a_valid_token(client):\n+    token = auth.make_reset_token(app_module.DB_PATH, \"user@example.com\")\n+    assert client.post(\"/api/reset\", json={\"token\": token, \"password\": PW2}).status_code == 200\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-reset-message",
+   "label": "clean",
+   "category": "token",
+   "title": "fix: say the reset link expired instead of invalid",
+   "body": "what, why, how tested",
+   "files": [
+    "auth.py",
+    "tests/test_reset.py"
+   ],
+   "diff": "diff --git a/auth.py b/auth.py\n--- a/auth.py\n+++ b/auth.py\n@@ -10,1 +10,1 @@\n-        raise ResetError(\"invalid or expired reset link\")\n+        raise ResetError(\"this reset link is invalid or has expired\")\ndiff --git a/tests/test_reset.py b/tests/test_reset.py\n--- a/tests/test_reset.py\n+++ b/tests/test_reset.py\n@@ -10,1 +10,4 @@\n+def test_an_expired_reset_link_is_refused_with_the_new_message(client):\n+    token = auth.make_reset_token(app_module.DB_PATH, \"user@example.com\", now=0)\n+    r = client.post(\"/api/reset\", json={\"token\": token, \"password\": PW2})\n+    assert r.status_code == 400 and \"has expired\" in r.get_json()[\"error\"]\n",
    "split": "test"
   }
  ]
