@@ -76,3 +76,23 @@ def test_cli_reports_a_broken_dump_without_a_traceback(tmp_path):
 def test_cli_bad_expect_is_a_message_not_a_traceback(dump, args):
     res = run_cli(dump, *args)
     assert res.returncode == 2 and "Traceback" not in res.stderr and "--expect" in res.stdout
+
+
+def test_main_passes_a_good_dump_and_prints_counts_only(dump, capsys):
+    assert backup_check.main([dump, "--expect", "Customers=2,Routes=2"]) == 0
+    out = capsys.readouterr().out
+    assert "Customers: 2" in out and "integrity: ok" in out and "FAIL" not in out
+
+
+def test_main_fails_on_a_count_mismatch(dump, capsys):
+    assert backup_check.main([dump, "--expect", "Routes=99"]) == 1
+    assert "FAIL" in capsys.readouterr().out
+
+
+def test_main_fails_on_an_unreadable_dump(tmp_path, capsys):
+    assert backup_check.main([str(tmp_path / "missing.sql")]) == 1
+    assert "restore failed" in capsys.readouterr().out
+
+
+def test_main_without_arguments_prints_usage_and_exits_2(capsys):
+    assert backup_check.main([]) == 2
