@@ -1,0 +1,23 @@
+name: review-eval
+# Manual only: costs one model call per case. Measures the reviewer; see agents/review_eval.py.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review-eval:
+    # Only from main, so code from a PR can never run with the API key. Kill switch: AGENTS_ENABLED=false.
+    if: github.ref == 'refs/heads/main' && vars.AGENTS_ENABLED != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - run: python -m agents.review_eval
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
