@@ -1,4 +1,5 @@
 // Login, logout, rate limit and audit for the Worker. Mirrors the Flask app (app.py, auth.py).
+import { clean } from "./textsafe.js";
 import { SESSION_SECONDS, hashPassword, makeSession, verifyPassword } from "./auth.js";
 
 const MAX_FAILS = 5;
@@ -39,8 +40,9 @@ async function recordFailure(env, keys) {
 }
 
 async function checkPassword(env, email, password) {
-  if (typeof email !== "string" || typeof password !== "string" || password.length > MAX_PASSWORD) return null;
-  const [user] = await all(env, "SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", [email]);
+  const name = clean(email);
+  if (name === null || typeof password !== "string" || password.length > MAX_PASSWORD) return null;
+  const [user] = await all(env, "SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", [name]);
   dummy ??= await hashPassword("dummy password for equal timing");
   const good = await verifyPassword(user ? user.PasswordHash : dummy, password);
   return user && good ? user : null;
@@ -52,7 +54,7 @@ export async function login(request, env) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "JSON object body is required" }, 400);
   const { email, password } = body;
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const keys = [`ip:${ip}`, ...(typeof email === "string" ? [`email:${email.trim().toLowerCase().slice(0, 254)}`] : [])];
+  const keys = [`ip:${ip}`, ...(typeof email === "string" ? [`email:${(clean(email) ?? email).trim().toLowerCase().slice(0, 254)}`] : [])];
   try {
     const wait = await blockedFor(env, keys);
     if (wait) {
