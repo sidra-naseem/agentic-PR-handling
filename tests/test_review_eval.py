@@ -1,5 +1,4 @@
 import json, os
-import pytest
 from agents import review_eval as ev
 
 CASES = os.path.join(os.path.dirname(__file__), "fixtures", "review_eval", "cases.json")

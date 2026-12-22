@@ -26,7 +26,7 @@ def run(cases, ask_fn, max_cases=None):
     for c in cases:
         try:
             verdict = ask_fn(c)["verdict"]
-        except Exception:  # a failed call is a miss, never a crash or a silent pass
+        except Exception:  # noqa: BLE001 - any failed model call is a miss, never a crash or a silent pass
             verdict, errors = "ERROR", errors + 1
         results.append({"id": c["id"], "label": c["label"], "verdict": verdict})
     bugs = [r for r in results if r["label"] == "bug"]
