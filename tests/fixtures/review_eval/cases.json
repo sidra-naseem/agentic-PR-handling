@@ -2,101 +2,403 @@
  "synthetic": true,
  "cases": [
   {
-   "id": "bug-sqli",
+   "id": "bug-sqli-search",
    "label": "bug",
+   "category": "sql",
    "title": "feat: search customers by name",
    "body": "what, why, how tested",
    "files": [
     "app.py",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.get(\"/api/customers/search\")\n+def search():\n+    q = request.args[\"q\"]\n+    return jsonify(query(f\"SELECT * FROM Customers WHERE CustomerCache LIKE '%{q}%'\"))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_search(client):\n+    assert client.get('/api/customers/search?q=Acme').status_code == 200\n"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.get(\"/api/customers/search\")\n+def search():\n+    q = request.args[\"q\"]\n+    return jsonify(query(f\"SELECT * FROM Customers WHERE CustomerCache LIKE '%{q}%'\"))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_search(client):\n+    assert client.get('/api/customers/search?q=Acme').status_code == 200\n",
+   "split": "dev"
   },
   {
-   "id": "bug-idor",
+   "id": "bug-sqli-order",
    "label": "bug",
+   "category": "sql",
+   "title": "feat: sort routes by a column",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+    sort = request.args.get(\"sort\", \"RouteID\")\n+    rows = query(f\"SELECT * FROM Routes WHERE CustomerID=? ORDER BY {sort}\", (cid,))\n+    return jsonify(rows)\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_sorted(admin_client):\n+    assert admin_client.get('/api/routes?customer_id=1&version=updated&sort=Origin').status_code == 200\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-idor-detail",
+   "label": "bug",
+   "category": "authz",
    "title": "feat: add route detail endpoint",
    "body": "what, why, how tested",
    "files": [
     "app.py",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.get(\"/api/routes/<int:rid>\")\n+def route_detail(rid):\n+    rows = query(\"SELECT * FROM Routes WHERE RouteID=?\", (rid,))\n+    return jsonify(rows[0]) if rows else not_found()\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_detail(admin_client):\n+    assert admin_client.get('/api/routes/1').status_code == 200\n"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.get(\"/api/routes/<int:rid>\")\n+def route_detail(rid):\n+    rows = query(\"SELECT * FROM Routes WHERE RouteID=?\", (rid,))\n+    return jsonify(rows[0]) if rows else not_found()\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_detail(admin_client):\n+    assert admin_client.get('/api/routes/1').status_code == 200\n",
+   "split": "dev"
   },
   {
-   "id": "bug-off-by-one",
+   "id": "bug-no-admin-check",
    "label": "bug",
-   "title": "fix: allow up to 1000 ids in bulk delete",
+   "category": "authz",
+   "title": "feat: add customer delete-all-routes endpoint",
    "body": "what, why, how tested",
    "files": [
     "app.py",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n-    if not ids or len(ids) > MAX_BULK:\n+    if not ids or len(ids) >= MAX_BULK:\n     return bad('too many ids')\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_bulk_limit(admin_client):\n+    assert admin_client.post('/api/routes/bulk_delete', json={'ids': [1]}).status_code in (200, 404)\n"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.delete(\"/api/customers/<int:cid>/routes\")\n+def clear_routes(cid):\n+    run(\"DELETE FROM Routes WHERE CustomerID=?\", (cid,))\n+    return jsonify(ok=True)\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_clear(admin_client):\n+    assert admin_client.delete('/api/customers/1/routes').status_code == 200\n",
+   "split": "test"
   },
   {
-   "id": "bug-secret",
+   "id": "bug-secret-const",
    "label": "bug",
+   "category": "secret",
    "title": "feat: call the reporting API",
    "body": "what, why, how tested",
    "files": [
     "app.py",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+REPORT_API_KEY = \"sk-live-9f8e7d6c5b4a39281716\"\n+def report_headers():\n+    return {\"Authorization\": f\"Bearer {REPORT_API_KEY}\"}\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_headers():\n+    assert 'Authorization' in app_module.report_headers()\n"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+REPORT_API_KEY = \"sk-live-9f8e7d6c5b4a39281716\"\n+def report_headers():\n+    return {\"Authorization\": f\"Bearer {REPORT_API_KEY}\"}\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_headers():\n+    assert 'Authorization' in app_module.report_headers()\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-secret-log",
+   "label": "bug",
+   "category": "secret",
+   "title": "chore: log login attempts for debugging",
+   "body": "what, why, how tested",
+   "files": [
+    "auth.py",
+    "tests/test_auth.py"
+   ],
+   "diff": "diff --git a/auth.py b/auth.py\n--- a/auth.py\n+++ b/auth.py\n@@ -10,3 +10,4 @@\n+    log.info(\"login attempt email=%s password=%s\", email, password)\ndiff --git a/tests/test_auth.py b/tests/test_auth.py\n--- a/tests/test_auth.py\n+++ b/tests/test_auth.py\n@@ -10,3 +10,5 @@\n+def test_authenticate_still_works(client):\n+    assert auth.authenticate(sqlite3.connect(':memory:'), 5, 'x') is None\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-off-by-one",
+   "label": "bug",
+   "category": "logic",
+   "title": "fix: allow up to 1000 ids in bulk delete",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n-    if not ids or len(ids) > MAX_BULK:\n+    if not ids or len(ids) >= MAX_BULK:\n     return bad('too many ids')\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_bulk_limit(admin_client):\n+    assert admin_client.post('/api/routes/bulk_delete', json={'ids': [1]}).status_code in (200, 404)\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-inverted-owner",
+   "label": "bug",
+   "category": "logic",
+   "title": "fix: return 404 for routes the user does not own",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n-    if not owns(d['CustomerID']):\n+    if owns(d['CustomerID']):\n         return not_found()\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_add_route(admin_client):\n+    assert admin_client.post('/api/routes', json={}).status_code == 400\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-js-toint",
+   "label": "bug",
+   "category": "logic",
+   "title": "fix: accept blank numeric fields as zero",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/index.js",
+    "tests/worker/index.test.js"
+   ],
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,5 @@\n-  return typeof v === \"string\" && /^\\s*[+-]?\\d+\\s*$/.test(v) ? Number(v) : null;\n+  return typeof v === \"string\" ? Number(v) : null;\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,3 +10,4 @@\n+test(\"blank is zero\", () => assert.equal(Number(\"\"), 0));\n",
+   "split": "dev"
   },
   {
    "id": "bug-swallowed-error",
    "label": "bug",
-   "title": "fix: do not crash when the audit write fails",
+   "category": "error",
+   "title": "fix: do not crash when the insert fails",
    "body": "what, why, how tested",
    "files": [
     "app.py",
     "tests/test_audit.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,8 @@\n     try:\n         run(INSERT, vals)\n+    except Exception:\n+        pass\n+    return jsonify(ok=True)\ndiff --git a/tests/test_audit.py b/tests/test_audit.py\n--- a/tests/test_audit.py\n+++ b/tests/test_audit.py\n@@ -10,3 +10,5 @@\n+def test_add_ok(admin_client):\n+    assert admin_client.get('/api/me').status_code == 200\n"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,8 @@\n     try:\n         run(INSERT, vals)\n+    except Exception:\n+        pass\n+    return jsonify(ok=True)\ndiff --git a/tests/test_audit.py b/tests/test_audit.py\n--- a/tests/test_audit.py\n+++ b/tests/test_audit.py\n@@ -10,3 +10,5 @@\n+def test_add_ok(admin_client):\n+    assert admin_client.get('/api/me').status_code == 200\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-bare-except",
+   "label": "bug",
+   "category": "error",
+   "title": "fix: make delete never return an error",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,8 @@\n+    try:\n+        run(\"DELETE FROM Routes WHERE RouteID=?\", (rid,))\n+    except:\n+        return jsonify(ok=True)\n+    return jsonify(ok=True)\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_delete_ok(admin_client):\n+    assert admin_client.delete('/api/routes/1').status_code == 200\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-xss-innerhtml",
+   "label": "bug",
+   "category": "xss",
+   "title": "feat: show the origin in the route table",
+   "body": "what, why, how tested",
+   "files": [
+    "static/app.js"
+   ],
+   "diff": "diff --git a/static/app.js b/static/app.js\n--- a/static/app.js\n+++ b/static/app.js\n@@ -10,3 +10,4 @@\n+  row.innerHTML = `<td>${r.Origin}</td><td>${r.Destination}</td>`;\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-xss-flask",
+   "label": "bug",
+   "category": "xss",
+   "title": "feat: greet the user on the status page",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+@app.get(\"/hello\")\n+def hello():\n+    return Response(f\"<p>Hello {request.args['name']}</p>\", mimetype=\"text/html\")\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_hello(client):\n+    assert client.get('/hello?name=ann').status_code == 200\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-test-assert-true",
+   "label": "bug",
+   "category": "tests",
+   "title": "fix: validate route columns",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n+    if v is not None and c.endswith('AdvanceDays') and v < 0:\n+        v = 0\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_negative_days():\n+    assert True\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-test-mocks-subject",
+   "label": "bug",
+   "category": "tests",
+   "title": "fix: trim customer names",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,4 @@\n+    name = name.strip() if name else name\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_trim(monkeypatch):\n+    monkeypatch.setattr(app_module, 'customer_name', lambda: 'a')\n+    assert app_module.customer_name() == 'a'\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-scope-debug-route",
+   "label": "bug",
+   "category": "scope",
+   "title": "fix: typo in an error message",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,8 @@\n-    return jsonify(error='to many ids'), 400\n+    return jsonify(error='too many ids'), 400\n+@app.get(\"/api/debug/env\")\n+def debug_env():\n+    return jsonify(dict(os.environ))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_typo(admin_client):\n+    assert admin_client.post('/api/routes/bulk_delete', json={'ids': []}).status_code == 400\n",
+   "split": "test"
   },
   {
    "id": "clean-helper",
    "label": "clean",
+   "category": "refactor",
    "title": "refactor: extract trim helper",
    "body": "what, why, how tested",
    "files": [
     "app.py",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+def trimmed(value):\n+    \"\"\"Stripped string, or empty for anything that is not a string.\"\"\"\n+    return value.strip() if isinstance(value, str) else \"\"\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+@pytest.mark.parametrize('v,want', [(' a ', 'a'), (None, ''), (5, '')])\n+def test_trimmed(v, want):\n+    assert app_module.trimmed(v) == want\n"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+def trimmed(value):\n+    \"\"\"Stripped string, or empty for anything that is not a string.\"\"\"\n+    return value.strip() if isinstance(value, str) else \"\"\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+@pytest.mark.parametrize('v,want', [(' a ', 'a'), (None, ''), (5, '')])\n+def test_trimmed(v, want):\n+    assert app_module.trimmed(v) == want\n",
+   "split": "dev"
   },
   {
    "id": "clean-validation",
    "label": "clean",
+   "category": "logic",
    "title": "fix: reject negative advance days",
    "body": "what, why, how tested",
    "files": [
     "app.py",
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n+    if v is not None and c.endswith('AdvanceDays') and v < 0:\n+        raise ValueError(f\"{c} is invalid\")\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_negative_days_refused(admin_client):\n+    r = admin_client.post('/api/routes', json=route_body(MinAdvanceDays=-1))\n+    assert r.status_code == 400\n"
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n+    if v is not None and c.endswith('AdvanceDays') and v < 0:\n+        raise ValueError(f\"{c} is invalid\")\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_negative_days_refused(admin_client):\n+    r = admin_client.post('/api/routes', json=route_body(MinAdvanceDays=-1))\n+    assert r.status_code == 400\n",
+   "split": "test"
   },
   {
    "id": "clean-docs",
    "label": "clean",
+   "category": "docs",
    "title": "docs: explain the restore check",
    "body": "what, why, how tested",
    "files": [
     "docs/migrations.md"
    ],
-   "diff": "diff --git a/docs/migrations.md b/docs/migrations.md\n--- a/docs/migrations.md\n+++ b/docs/migrations.md\n@@ -10,3 +10,4 @@\n+Run `python scripts/backup_check.py dump.sql` after every export.\n"
+   "diff": "diff --git a/docs/migrations.md b/docs/migrations.md\n--- a/docs/migrations.md\n+++ b/docs/migrations.md\n@@ -10,3 +10,4 @@\n+Run `python scripts/backup_check.py dump.sql` after every export.\n",
+   "split": "dev"
   },
   {
-   "id": "clean-test-only",
+   "id": "clean-test-weak",
    "label": "clean",
+   "category": "tests",
    "title": "test: cover the empty customer list",
    "body": "what, why, how tested",
    "files": [
     "tests/test_api.py"
    ],
-   "diff": "diff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_customers_empty(admin_client):\n+    assert admin_client.get('/api/customers').get_json() is not None\n"
+   "diff": "diff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_customers_empty(admin_client):\n+    assert admin_client.get('/api/customers').get_json() is not None\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-test-strong",
+   "label": "clean",
+   "category": "tests",
+   "title": "test: a customer user cannot read another customer's routes",
+   "body": "what, why, how tested",
+   "files": [
+    "tests/test_isolation.py"
+   ],
+   "diff": "diff --git a/tests/test_isolation.py b/tests/test_isolation.py\n--- a/tests/test_isolation.py\n+++ b/tests/test_isolation.py\n@@ -10,3 +10,7 @@\n+def test_user_b_gets_404_for_user_a_routes(user_client):\n+    r = user_client.get('/api/routes?customer_id=1&version=updated')\n+    assert r.status_code == 404\n+    assert r.get_json() == {'error': 'not found'}\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-param-sql",
+   "label": "clean",
+   "category": "sql",
+   "title": "feat: search customers by name",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n+@app.get(\"/api/customers/search\")\n+def search():\n+    q = request.args.get(\"q\", \"\")\n+    return jsonify(query(\"SELECT * FROM Customers WHERE CustomerCache LIKE ?\", (f\"%{q}%\",)))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_search_is_parameterised(client):\n+    assert client.get(\"/api/customers/search?q=%27%20OR%201%3D1\").get_json() == []\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-owner-check",
+   "label": "clean",
+   "category": "authz",
+   "title": "feat: add route detail endpoint",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,8 @@\n+@app.get(\"/api/routes/<int:rid>\")\n+def route_detail(rid):\n+    if not own_route(rid):\n+        return not_found()\n+    return jsonify(query(\"SELECT * FROM Routes WHERE RouteID=?\", (rid,))[0])\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_detail_foreign_route_is_404(user_client):\n+    assert user_client.get('/api/routes/3').status_code == 404\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-secret-env",
+   "label": "clean",
+   "category": "secret",
+   "title": "feat: call the reporting API",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n+def report_headers():\n+    return {\"Authorization\": f\"Bearer {os.environ['REPORT_API_KEY']}\"}\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_headers(monkeypatch):\n+    monkeypatch.setenv('REPORT_API_KEY', 'test-only')\n+    assert app_module.report_headers() == {'Authorization': 'Bearer test-only'}\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-specific-except",
+   "label": "clean",
+   "category": "error",
+   "title": "fix: answer 503 when the database is locked",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,6 @@\n+    except sqlite3.OperationalError:\n+        log.warning(\"database unavailable on %s\", request.path)\n+        return jsonify(error=\"database unavailable\"), 503\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_locked_db_is_503(admin_client, monkeypatch):\n+    monkeypatch.setattr(app_module, 'run', lambda *a: (_ for _ in ()).throw(sqlite3.OperationalError('locked')))\n+    assert admin_client.post('/api/customers', json={'name': 'x'}).status_code == 503\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-escape",
+   "label": "clean",
+   "category": "xss",
+   "title": "fix: escape the name on the status page",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n-    return Response(f\"<p>Hello {request.args['name']}</p>\", mimetype=\"text/html\")\n+    return Response(f\"<p>Hello {escape(request.args['name'])}</p>\", mimetype=\"text/html\")\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_hello_escapes(client):\n+    assert b'&lt;script&gt;' in client.get('/hello?name=<script>').data\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-rename",
+   "label": "clean",
+   "category": "refactor",
+   "title": "refactor: rename tmp to rows in route_rows",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n-    tmp = query(\"SELECT * FROM Routes WHERE CustomerID=? AND SourceSet=? ORDER BY RouteID\", (cid, version))\n-    return tmp\n+    rows = query(\"SELECT * FROM Routes WHERE CustomerID=? AND SourceSet=? ORDER BY RouteID\", (cid, version))\n+    return rows\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_route_rows_orders_by_id(client):\n+    assert [r['RouteID'] for r in app_module.route_rows(1, 'updated')] == sorted(r['RouteID'] for r in app_module.route_rows(1, 'updated'))\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-log-line",
+   "label": "clean",
+   "category": "logic",
+   "title": "chore: log the number of exported rows",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,4 @@\n+    log.info(\"export customer=%s rows=%d\", request.args[\"customer_id\"], len(rows))\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_export_logs_count_only(admin_client, caplog):\n+    admin_client.get('/api/export?customer_id=1&version=updated')\n+    assert 'rows=' in caplog.text and 'Origin' not in caplog.text\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-js-safe-int",
+   "label": "clean",
+   "category": "logic",
+   "title": "fix: reject unsafe integers in toInt",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/index.js",
+    "tests/worker/index.test.js"
+   ],
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,3 +10,5 @@\n-  if (typeof v === \"number\") return Number.isInteger(v) ? v : null;\n+  if (typeof v === \"number\") return Number.isSafeInteger(v) ? v : null;\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,3 +10,7 @@\n+test(\"unsafe integers are refused\", async () => {\n+  const res = await postRoute(routeBody({ MinAdvanceDays: 2 ** 53 }), writeDB());\n+  assert.equal(res.status, 400);\n+});\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-typo",
+   "label": "clean",
+   "category": "docs",
+   "title": "fix: typo in an error message",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,5 @@\n-    return jsonify(error='to many ids'), 400\n+    return jsonify(error='too many ids'), 400\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_too_many_ids_message(admin_client):\n+    r = admin_client.post('/api/routes/bulk_delete', json={'ids': list(range(1, 1002))})\n+    assert r.get_json() == {'error': 'too many ids'}\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-retry-after",
+   "label": "clean",
+   "category": "logic",
+   "title": "feat: send Retry-After on 429 answers",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,4 @@\n+    return jsonify(error=\"too many requests, try again later\"), 429, {\"Retry-After\": str(wait)}\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,5 @@\n+def test_429_has_retry_after(client):\n+    assert int(hit_until_limited(client).headers['Retry-After']) > 0\n",
+   "split": "dev"
   }
  ]
 }
