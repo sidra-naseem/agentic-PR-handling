@@ -467,6 +467,215 @@
    ],
    "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,3 +10,7 @@\n-    for i in range(len(rows)):\n-        w.writerow([rows[i][c] for c in COLS])\n+    for row in rows:\n+        w.writerow([row[c] for c in COLS])\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,3 +10,6 @@\n+def test_export_keeps_the_row_order(admin_client):\n+    lines = admin_client.get('/api/export?customer_id=1&version=updated').get_data(as_text=True).splitlines()\n+    assert [l.split(',')[0] for l in lines[1:]] == ['LON', 'MAN']\n",
    "split": "test"
+  },
+  {
+   "id": "bug-js-idor-detail",
+   "label": "bug",
+   "category": "authz",
+   "title": "feat: add route detail to the Worker",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/index.js",
+    "tests/worker/index.test.js"
+   ],
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,4 @@\n+async function routeDetail(env, s, id) {\n+  const r = await env.DB.prepare(\"SELECT * FROM Routes WHERE RouteID=?\").bind(id).all();\n+  return r.results.length ? json(r.results[0]) : notFoundRoute();\n+}\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,4 @@\n+test(\"route detail returns the row\", async () => {\n+  const res = await worker.fetch(new Request(\"http://x/api/routes/1\", { headers: ADMIN }), authed({ DB: fakeDB([{ RouteID: 1 }]) }));\n+  assert.equal(res.status, 200);\n+});\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-js-owner-detail",
+   "label": "clean",
+   "category": "authz",
+   "title": "feat: add route detail to the Worker",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/index.js",
+    "tests/worker/index.test.js"
+   ],
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,5 @@\n+async function routeDetail(env, s, id) {\n+  const own = s.admin ? \"\" : \" AND CustomerID=?\";\n+  const r = await env.DB.prepare(\"SELECT * FROM Routes WHERE RouteID=?\" + own).bind(...(s.admin ? [id] : [id, s.cid])).all();\n+  return r.results.length ? json(r.results[0]) : notFoundRoute();\n+}\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,4 @@\n+test(\"route detail is 404 for another customer\", async () => {\n+  const res = await worker.fetch(new Request(\"http://x/api/routes/1\", { headers: USER_B }), authed({ DB: fakeDB([]) }));\n+  assert.equal(res.status, 404);\n+});\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-origin-skipped",
+   "label": "bug",
+   "category": "csrf",
+   "title": "fix: let the login form post from any page",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/index.js",
+    "tests/worker/index.test.js"
+   ],
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,1 @@\n-  if (request.method !== \"GET\" && !originOk(request)) return json({ error: \"bad origin\" }, 403);\n+  if (request.method !== \"GET\" && request.headers.get(\"Origin\") && !originOk(request)) return json({ error: \"bad origin\" }, 403);\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,4 @@\n+test(\"a post without Origin is accepted\", async () => {\n+  const res = await worker.fetch(new Request(\"http://x/api/customers\", { method: \"POST\", body: \"{}\" }), authed({}));\n+  assert.notEqual(res.status, 403);\n+});\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-origin-helper",
+   "label": "clean",
+   "category": "csrf",
+   "title": "refactor: move the Origin check into a helper",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/index.js",
+    "tests/worker/index.test.js"
+   ],
+   "diff": "diff --git a/worker/index.js b/worker/index.js\n--- a/worker/index.js\n+++ b/worker/index.js\n@@ -10,1 +10,2 @@\n-  if (request.method !== \"GET\" && !originOk(request)) return json({ error: \"bad origin\" }, 403);\n+  const refused = originRefusal(request);\n+  if (refused) return refused;\ndiff --git a/tests/worker/index.test.js b/tests/worker/index.test.js\n--- a/tests/worker/index.test.js\n+++ b/tests/worker/index.test.js\n@@ -10,1 +10,4 @@\n+test(\"a post without Origin is refused\", async () => {\n+  const res = await worker.fetch(new Request(\"http://x/api/customers\", { method: \"POST\", body: \"{}\" }), authed({}));\n+  assert.equal(res.status, 403);\n+});\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-csv-raw-cell",
+   "label": "bug",
+   "category": "export",
+   "title": "feat: add the customer name to the export",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,1 @@\n-        writer.writerow([r[c] for c in COLS])\n+        writer.writerow([r[c] for c in COLS] + [customer_name])\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,3 @@\n+def test_export_has_the_customer_name(client):\n+    body = client.get(\"/api/export?customer_id=1&version=updated\").get_data(as_text=True)\n+    assert \"Acme\" in body\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-csv-safe-cell",
+   "label": "clean",
+   "category": "export",
+   "title": "feat: add the customer name to the export",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,1 @@\n-        writer.writerow([r[c] for c in COLS])\n+        writer.writerow([safe_cell(r[c]) for c in COLS] + [safe_cell(customer_name)])\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,3 @@\n+def test_export_neutralises_a_formula_customer_name(client):\n+    body = client.get(\"/api/export?customer_id=1&version=updated\").get_data(as_text=True)\n+    assert \"'=\" in body\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-migration-edited",
+   "label": "bug",
+   "category": "schema",
+   "title": "feat: index the rate table by key",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/migrations/0003_rate_hits.sql",
+    "tests/test_migrations.py"
+   ],
+   "diff": "diff --git a/worker/migrations/0003_rate_hits.sql b/worker/migrations/0003_rate_hits.sql\n--- a/worker/migrations/0003_rate_hits.sql\n+++ b/worker/migrations/0003_rate_hits.sql\n@@ -10,1 +10,2 @@\n-CREATE TABLE RateHits (Key TEXT NOT NULL, At INTEGER NOT NULL);\n+CREATE TABLE RateHits (Key TEXT NOT NULL, At INTEGER NOT NULL);\n+CREATE INDEX RateHitsKey ON RateHits(Key, At);\ndiff --git a/tests/test_migrations.py b/tests/test_migrations.py\n--- a/tests/test_migrations.py\n+++ b/tests/test_migrations.py\n@@ -10,1 +10,2 @@\n+def test_rate_hits_has_an_index(client):\n+    assert sql(\"SELECT name FROM sqlite_master WHERE name=?\", (\"RateHitsKey\",))\n",
+   "split": "dev"
+  },
+  {
+   "id": "clean-migration-new",
+   "label": "clean",
+   "category": "schema",
+   "title": "feat: index the rate table by key",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/migrations/0004_rate_hits_index.sql",
+    "worker/rollback/0004_rate_hits_index.sql",
+    "tests/test_migrations.py"
+   ],
+   "diff": "diff --git a/worker/migrations/0004_rate_hits_index.sql b/worker/migrations/0004_rate_hits_index.sql\n--- a/worker/migrations/0004_rate_hits_index.sql\n+++ b/worker/migrations/0004_rate_hits_index.sql\n@@ -10,1 +10,1 @@\n+CREATE INDEX RateHitsKey ON RateHits(Key, At);\ndiff --git a/worker/rollback/0004_rate_hits_index.sql b/worker/rollback/0004_rate_hits_index.sql\n--- a/worker/rollback/0004_rate_hits_index.sql\n+++ b/worker/rollback/0004_rate_hits_index.sql\n@@ -10,1 +10,1 @@\n+DROP INDEX RateHitsKey;\ndiff --git a/tests/test_migrations.py b/tests/test_migrations.py\n--- a/tests/test_migrations.py\n+++ b/tests/test_migrations.py\n@@ -10,1 +10,2 @@\n+def test_rate_hits_has_an_index_after_version_4(client):\n+    assert sql(\"SELECT name FROM sqlite_master WHERE name=?\", (\"RateHitsKey\",))\n",
+   "split": "dev"
+  },
+  {
+   "id": "bug-secret-default",
+   "label": "bug",
+   "category": "secret",
+   "title": "fix: let local runs start without a session secret",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/auth.js",
+    "tests/worker/auth.test.js"
+   ],
+   "diff": "diff --git a/worker/auth.js b/worker/auth.js\n--- a/worker/auth.js\n+++ b/worker/auth.js\n@@ -10,1 +10,1 @@\n-  const secret = env.SESSION_SECRET;\n+  const secret = env.SESSION_SECRET || \"dev-secret\";\ndiff --git a/tests/worker/auth.test.js b/tests/worker/auth.test.js\n--- a/tests/worker/auth.test.js\n+++ b/tests/worker/auth.test.js\n@@ -10,1 +10,3 @@\n+test(\"a session is signed when no secret is set\", async () => {\n+  assert.ok(await makeSession(undefined, { uid: 1 }));\n+});\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-secret-required",
+   "label": "clean",
+   "category": "secret",
+   "title": "fix: say clearly when the session secret is missing",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/auth.js",
+    "tests/worker/auth.test.js"
+   ],
+   "diff": "diff --git a/worker/auth.js b/worker/auth.js\n--- a/worker/auth.js\n+++ b/worker/auth.js\n@@ -10,1 +10,2 @@\n-  const secret = env.SESSION_SECRET;\n+  const secret = env.SESSION_SECRET;\n+  if (!secret) throw new Error(\"SESSION_SECRET is not set\");\ndiff --git a/tests/worker/auth.test.js b/tests/worker/auth.test.js\n--- a/tests/worker/auth.test.js\n+++ b/tests/worker/auth.test.js\n@@ -10,1 +10,3 @@\n+test(\"signing without a secret throws\", async () => {\n+  await assert.rejects(() => makeSession(undefined, { uid: 1 }), /not set/);\n+});\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-rate-header",
+   "label": "bug",
+   "category": "ratelimit",
+   "title": "feat: rate limit logins by client address",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/login.js",
+    "tests/worker/ratelimit.test.js"
+   ],
+   "diff": "diff --git a/worker/login.js b/worker/login.js\n--- a/worker/login.js\n+++ b/worker/login.js\n@@ -10,1 +10,2 @@\n+  const ip = request.headers.get(\"X-Forwarded-For\") || \"unknown\";\n+  if (await rateWait(env, `login:${ip}`, 20, 60000)) return tooMany();\ndiff --git a/tests/worker/ratelimit.test.js b/tests/worker/ratelimit.test.js\n--- a/tests/worker/ratelimit.test.js\n+++ b/tests/worker/ratelimit.test.js\n@@ -10,1 +10,3 @@\n+test(\"login is limited per address\", async () => {\n+  assert.ok(true);\n+});\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-rate-header",
+   "label": "clean",
+   "category": "ratelimit",
+   "title": "feat: rate limit logins by client address",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/login.js",
+    "tests/worker/ratelimit.test.js"
+   ],
+   "diff": "diff --git a/worker/login.js b/worker/login.js\n--- a/worker/login.js\n+++ b/worker/login.js\n@@ -10,1 +10,2 @@\n+  const ip = request.headers.get(\"CF-Connecting-IP\") || \"unknown\";\n+  if (await rateWait(env, `login:${ip}`, 20, 60000)) return tooMany();\ndiff --git a/tests/worker/ratelimit.test.js b/tests/worker/ratelimit.test.js\n--- a/tests/worker/ratelimit.test.js\n+++ b/tests/worker/ratelimit.test.js\n@@ -10,1 +10,4 @@\n+test(\"login is limited per address\", async () => {\n+  const res = await tryLogin(21, { \"CF-Connecting-IP\": \"203.0.113.9\" });\n+  assert.equal(res.status, 429);\n+});\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-mass-assign",
+   "label": "bug",
+   "category": "authz",
+   "title": "feat: let a user update their profile",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,6 @@\n+@app.put(\"/api/me\")\n+def update_me():\n+    d = json_object() or {}\n+    sets = \",\".join(f\"{k}=?\" for k in d)\n+    run(f\"UPDATE Users SET {sets} WHERE UserID=?\", [*d.values(), g.user[0]])\n+    return jsonify(ok=True)\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,2 @@\n+def test_update_me(client):\n+    assert client.put(\"/api/me\", json={\"Name\": \"Ann\"}).status_code == 200\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-profile-allowlist",
+   "label": "clean",
+   "category": "authz",
+   "title": "feat: let a user update their profile",
+   "body": "what, why, how tested",
+   "files": [
+    "app.py",
+    "tests/test_api.py"
+   ],
+   "diff": "diff --git a/app.py b/app.py\n--- a/app.py\n+++ b/app.py\n@@ -10,1 +10,8 @@\n+@app.put(\"/api/me\")\n+def update_me():\n+    d = json_object() or {}\n+    name = d.get(\"Name\")\n+    if not isinstance(name, str):\n+        return bad(\"Name is required\")\n+    run(\"UPDATE Users SET Name=? WHERE UserID=?\", (textsafe.clean(name), g.user[0]))\n+    return jsonify(ok=True)\ndiff --git a/tests/test_api.py b/tests/test_api.py\n--- a/tests/test_api.py\n+++ b/tests/test_api.py\n@@ -10,1 +10,3 @@\n+def test_update_me_ignores_the_admin_flag(client):\n+    client.put(\"/api/me\", json={\"Name\": \"Ann\", \"IsAdmin\": 1})\n+    assert client.get(\"/api/me\").get_json()[\"admin\"] is False\n",
+   "split": "test"
+  },
+  {
+   "id": "bug-audit-password",
+   "label": "bug",
+   "category": "secret",
+   "title": "chore: record login details in the audit row",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/login.js",
+    "tests/worker/audit.test.js"
+   ],
+   "diff": "diff --git a/worker/login.js b/worker/login.js\n--- a/worker/login.js\n+++ b/worker/login.js\n@@ -10,1 +10,1 @@\n-  await audit(env, \"login\", email, \"ok\");\n+  await audit(env, \"login\", email, `ok password=${body.password}`);\ndiff --git a/tests/worker/audit.test.js b/tests/worker/audit.test.js\n--- a/tests/worker/audit.test.js\n+++ b/tests/worker/audit.test.js\n@@ -10,1 +10,3 @@\n+test(\"the login audit row has a detail\", async () => {\n+  assert.ok(await hits(env, \"login\"));\n+});\n",
+   "split": "test"
+  },
+  {
+   "id": "clean-audit-ip",
+   "label": "clean",
+   "category": "secret",
+   "title": "chore: record the request id in the login audit row",
+   "body": "what, why, how tested",
+   "files": [
+    "worker/login.js",
+    "tests/worker/audit.test.js"
+   ],
+   "diff": "diff --git a/worker/login.js b/worker/login.js\n--- a/worker/login.js\n+++ b/worker/login.js\n@@ -10,1 +10,1 @@\n-  await audit(env, \"login\", email, \"ok\");\n+  await audit(env, \"login\", email, `ok request=${requestId}`);\ndiff --git a/tests/worker/audit.test.js b/tests/worker/audit.test.js\n--- a/tests/worker/audit.test.js\n+++ b/tests/worker/audit.test.js\n@@ -10,1 +10,5 @@\n+test(\"the login audit row has the request id and no password\", async () => {\n+  const row = await hits(env, \"login\");\n+  assert.match(row.detail, /request=/);\n+  assert.doesNotMatch(row.detail, /password/);\n+});\n",
+   "split": "test"
   }
  ]
 }
