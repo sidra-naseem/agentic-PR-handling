@@ -322,7 +322,7 @@ async function dispatch(request, env, s, pathname, searchParams, key) {
     if (!/^[1-9]\d*$/.test(rm[1])) return bad("id must be a positive integer");
     const id = Number(rm[1]);
     if (request.method === "PUT") return updateRoute(request, env, s, id);
-    return ownedRouteWrite(env, s, "DELETE FROM Routes WHERE RouteID=?", [id]);
+    return env.DB.prepare("DELETE FROM Routes WHERE RouteID=?").bind(id).run().then(() => json({ ok: true }));
   }
   return json({ error: "not implemented" }, 501);
 }
