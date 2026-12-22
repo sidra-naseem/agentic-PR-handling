@@ -294,7 +294,7 @@ async function describe(request, pathname, res) {
   if (m === "DELETE" && pathname.startsWith("/api/customers/")) return ["customer_delete", `id=${id}`];
   if (m === "POST" && pathname === "/api/routes") return ["route_add", `customer=${(await read(request)).CustomerID}`];
   if (m === "PUT" && pathname.startsWith("/api/routes/")) return ["route_update", `id=${id}`];
-  if (m === "DELETE" && pathname.startsWith("/api/routes/")) return ["route_delete", `id=${id}`];
+  if (m === "DELETE" && pathname.startsWith("/api/routes/")) return [null];
   if (m === "POST" && pathname === "/api/routes/bulk_delete") return ["route_bulk_delete", `count=${new Set((await read(request)).ids).size}`];
   if (m === "GET" && pathname === "/api/export") return ["export", `customer=${new URL(request.url).searchParams.get("customer_id")}`];
   return [null];
