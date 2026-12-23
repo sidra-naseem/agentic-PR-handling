@@ -25,7 +25,7 @@ async function rows(env, name, sql, params = []) {
 const unavailable = () => json({ error: "database unavailable" }, 503);
 
 const owns = (s, cid) => !!s.admin || (s.cid != null && String(cid) === String(s.cid));
-const own = (s, sql, tail = "") => (s.admin ? [sql + tail, []] : [`${sql} WHERE CustomerID=?${tail}`, [s.cid]]);
+const own = (s, sql, tail = "") => (s.admin ? [sql + tail, []] : [`${sql} WHERE CustomerID=?${tail}`, [s.cid]]);  // sql-ok: sql and tail are code constants at every call site
 
 async function versions(env, s) {
   const [sql, args] = own(s, "SELECT DISTINCT SourceSet FROM Routes");
@@ -129,7 +129,7 @@ async function deleteCustomer(env, id) {
 
 const TEXT_COLS = new Set(["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "DayOfWeek", "ReturnDays",
   "GdsIds"]);
-const INSERT_ROUTE = `INSERT INTO Routes (${COLS.join(",")},CustomerID,SourceSet,SourceFile,SourceRow) ` +
+const INSERT_ROUTE = `INSERT INTO Routes (${COLS.join(",")},CustomerID,SourceSet,SourceFile,SourceRow) ` +  // sql-ok: column names are constants
   `VALUES (${Array(COLS.length + 4).fill("?").join(",")})`;
 
 // Mirrors int(): integers and integer strings pass, anything else is null.
@@ -165,7 +165,7 @@ async function addRoute(request, env, s) {
   return json({ ok: true });
 }
 
-const UPDATE_ROUTE = `UPDATE Routes SET ${COLS.map((c) => `${c}=?`).join(",")} WHERE RouteID=?`;
+const UPDATE_ROUTE = `UPDATE Routes SET ${COLS.map((c) => `${c}=?`).join(",")} WHERE RouteID=?`;  // sql-ok: column names are constants
 const notFoundRoute = () => json({ error: "not found" }, 404);
 
 // Runs one ownership-scoped statement; zero changed rows means unknown or foreign id (same 404).
@@ -217,11 +217,11 @@ async function bulkDelete(request, env, s) {
   if (!ids.every((i) => Number.isSafeInteger(i) && i > 0)) return bad("ids must be positive integers");
   const uniq = [...new Set(ids)];
   const marks = uniq.map(() => "?").join(",");
-  let sql = `DELETE FROM Routes WHERE RouteID IN (${marks})`;
+  let sql = `DELETE FROM Routes WHERE RouteID IN (${marks})`;  // sql-ok: only ? placeholders
   let args = uniq;
   if (!s.admin) {
     if (s.cid == null) return notFoundRoute();
-    sql += ` AND (SELECT COUNT(*) FROM Routes WHERE CustomerID=? AND RouteID IN (${marks}))=?`;
+    sql += ` AND (SELECT COUNT(*) FROM Routes WHERE CustomerID=? AND RouteID IN (${marks}))=?`;  // sql-ok: only ? placeholders
     args = [...uniq, s.cid, ...uniq, uniq.length];
   }
   try {

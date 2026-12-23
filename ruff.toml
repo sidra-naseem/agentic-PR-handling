@@ -2,4 +2,9 @@
 extend-exclude = ["bugbank"]
 
 [lint]
-select = ["F", "E9", "B", "E722", "BLE001", "S307", "S102", "S301", "PLW0603"]
+select = ["F", "E9", "B", "E722", "BLE001", "S307", "S102", "S301", "PLW0603", "S608"]
+
+[lint.per-file-ignores]
+"tests/*" = ["S608"]  # made-up rows, no user input
+"scripts/*" = ["S608"]  # owner-run, table names only
+"seed.py" = ["S608"]

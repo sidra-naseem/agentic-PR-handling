@@ -19,8 +19,8 @@ log = logging.getLogger("cache.app")
 app.config.update(MAX_CONTENT_LENGTH=1_000_000, SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
                   SESSION_COOKIE_SECURE=auth.cookie_secure(os.environ),
                   PERMANENT_SESSION_LIFETIME=datetime.timedelta(hours=8))
-INSERT = f"INSERT INTO Routes ({','.join(COLS)},CustomerID,SourceSet,SourceFile,SourceRow) VALUES ({','.join('?' * (len(COLS) + 4))})"
-UPDATE = f"UPDATE Routes SET {','.join(c + '=?' for c in COLS)} WHERE RouteID=?"
+INSERT = f"INSERT INTO Routes ({','.join(COLS)},CustomerID,SourceSet,SourceFile,SourceRow) VALUES ({','.join('?' * (len(COLS) + 4))})"  # noqa: S608 - column names are constants
+UPDATE = f"UPDATE Routes SET {','.join(c + '=?' for c in COLS)} WHERE RouteID=?"  # noqa: S608 - column names are constants
 
 
 def db():
@@ -298,13 +298,13 @@ def columns():
 @app.get("/api/versions")
 def versions():
     where, args = ("", ()) if g.user[3] else (" WHERE CustomerID=?", (g.user[4],))
-    return jsonify([r["SourceSet"] for r in query("SELECT DISTINCT SourceSet FROM Routes" + where, args)])
+    return jsonify([r["SourceSet"] for r in query("SELECT DISTINCT SourceSet FROM Routes" + where, args)])  # noqa: S608 - where is built from constants and ?
 
 
 @app.get("/api/customers")
 def customers():
     where, args = ("", ()) if g.user[3] else (" WHERE CustomerID=?", (g.user[4],))
-    return jsonify(query("SELECT * FROM Customers" + where + " ORDER BY CustomerCache", args))
+    return jsonify(query("SELECT * FROM Customers" + where + " ORDER BY CustomerCache", args))  # noqa: S608 - where is built from constants and ?
 
 
 @app.post("/api/customers")
@@ -410,10 +410,10 @@ def bulk_delete():
     ids = list(dict.fromkeys(ids))
     marks = ",".join("?" * len(ids))
     if not g.user[3]:
-        mine = query(f"SELECT COUNT(*) n FROM Routes WHERE CustomerID=? AND RouteID IN ({marks})", [g.user[4], *ids])
+        mine = query(f"SELECT COUNT(*) n FROM Routes WHERE CustomerID=? AND RouteID IN ({marks})", [g.user[4], *ids])  # noqa: S608 - only ? placeholders
         if mine[0]["n"] != len(ids):
             return not_found()
-    run(f"DELETE FROM Routes WHERE RouteID IN ({marks})", ids)
+    run(f"DELETE FROM Routes WHERE RouteID IN ({marks})", ids)  # noqa: S608 - only ? placeholders
     audit_change("route_bulk_delete", f"count={len(ids)}")
     return jsonify(ok=True)
 

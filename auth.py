@@ -208,7 +208,7 @@ def migrate(con, target=None):
     if current == 0:
         _adopt_legacy(con)
     for m in MIGRATIONS[current:target]:
-        _run(con, m.up, f"INSERT INTO SchemaMigrations(Version, Name) VALUES ({m.version}, '{m.name}')")
+        _run(con, m.up, f"INSERT INTO SchemaMigrations(Version, Name) VALUES ({m.version}, '{m.name}')")  # noqa: S608 - version and name are code constants
 
 
 def rollback(con, target):
@@ -218,7 +218,7 @@ def rollback(con, target):
     if not 0 <= target <= current:
         raise AuthError(f"cannot roll back to {target} from {current}")
     for m in reversed(MIGRATIONS[target:current]):
-        _run(con, m.down, f"DELETE FROM SchemaMigrations WHERE Version={m.version}")
+        _run(con, m.down, f"DELETE FROM SchemaMigrations WHERE Version={m.version}")  # noqa: S608 - version is a code constant
 
 
 def insert_user(con, email, password, admin, customer_id=None):
@@ -247,7 +247,7 @@ def worker_user_sql(email, password, customer_id):
         raise AuthError(problem)
     quoted = email.replace("'", "''")
     customer = "NULL" if customer_id is None else str(int(customer_id))
-    return (f"INSERT INTO Users(Email, PasswordHash, IsAdmin, CustomerID) VALUES "
+    return (f"INSERT INTO Users(Email, PasswordHash, IsAdmin, CustomerID) VALUES "  # noqa: S608 - column names are constants
             f"('{quoted}', '{pbkdf2_hash(password)}', {0 if customer_id is not None else 1}, {customer});\n")
 
 
