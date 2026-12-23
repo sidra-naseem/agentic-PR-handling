@@ -418,6 +418,12 @@ def bulk_delete():
     return jsonify(ok=True)
 
 
+def csv_cell(v):
+    """Text that a spreadsheet would run as a formula gets a leading quote (same rule as the Worker)."""
+    t = "" if v is None else str(v)
+    return "'" + t if isinstance(v, str) and t[:1] in ("=", "+", "-", "@") else t
+
+
 @app.get("/api/export")
 def export():
     if not owns(request.args["customer_id"]):
@@ -426,7 +432,7 @@ def export():
     w = csv.writer(out)
     w.writerow(COLS)
     rows = route_rows(request.args["customer_id"], request.args["version"])
-    w.writerows([r[c] for c in COLS] for r in rows)
+    w.writerows([csv_cell(r[c]) for c in COLS] for r in rows)
     audit_change("export", f"customer={request.args['customer_id']} rows={len(rows)}")
     return Response(out.getvalue(), mimetype="text/csv", headers={"Content-Disposition": "attachment; filename=routes.csv"})
 
