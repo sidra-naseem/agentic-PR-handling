@@ -1,9 +1,19 @@
 const $ = id => document.getElementById(id);
+const failText = (status, data) => ({
+  400: data.error || "Check the values and try again.",
+  403: "You are not allowed to do that.",
+  404: "That customer or route was not found.",
+  429: "Too many changes in a short time. Wait a minute and try again.",
+})[status] || (status >= 500 ? "The server could not complete this. Try again." : `Request failed (${status}).`);
+
 const api = (url, method = "GET", body) =>
-  fetch("/api/" + url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(r => {
+  fetch("/api/" + url, { method, headers: { "Content-Type": "application/json" }, body: body && JSON.stringify(body) }).then(async r => {
     if (r.status === 401 && url !== "login") { showLogin(); throw new Error("login required"); }
-    return r.json();
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(failText(r.status, data));
+    return data;
   });
+const say = (text, isError = false) => { $("status").textContent = text; $("status").className = isError ? "error" : ""; };
 let cols = [], rows = [], filters = {};
 const cid = () => $("customer").value;
 const ver = () => $("version").value;
@@ -56,24 +66,40 @@ function openForm(route) {
   const field = c => `<label>${esc(c)}<input name="${esc(c)}" value="${esc(r[c] ?? "")}"></label>`;
   $("routeForm").innerHTML = cols.map(field).join("") +
     `<div class="actions"><button value="cancel">Cancel</button><button value="save">Save</button></div>`;
+  $("formError").textContent = "";
   $("routeForm").onsubmit = async e => {
     if (e.submitter.value !== "save") return;
+    e.preventDefault();
+    const save = e.submitter;
     const data = Object.fromEntries(new FormData($("routeForm")));
-    if (route) await api("routes/" + route.RouteID, "PUT", data);
-    else await api("routes", "POST", { ...data, CustomerID: +cid(), SourceSet: ver() });
-    loadRoutes();
+    save.disabled = true;
+    $("formError").textContent = "Saving...";
+    try {
+      if (route) await api("routes/" + route.RouteID, "PUT", data);
+      else await api("routes", "POST", { ...data, CustomerID: +cid(), SourceSet: ver() });
+      $("dialog").close();
+      say(route ? "Route saved." : "Route added.");
+      loadRoutes();
+    } catch (err) {
+      $("formError").textContent = err.message;
+    }
+    save.disabled = false;
   };
   $("dialog").showModal();
 }
 
 const editRoute = id => openForm(rows.find(r => r.RouteID === id));
-const deleteRoute = async id => confirm("Delete this route?") && (await api("routes/" + id, "DELETE"), loadRoutes());
+const deleteRoute = async id => {
+  if (!confirm("Delete this route?")) return;
+  try { await api("routes/" + id, "DELETE"); say("Route deleted."); loadRoutes(); } catch (err) { say(err.message, true); }
+};
 
 $("add").onclick = () => openForm();
 $("customer").onchange = $("version").onchange = loadRoutes;
 $("bulkDelete").onclick = async () => {
   const ids = [...document.querySelectorAll(".pick:checked")].map(c => +c.value);
-  if (ids.length && confirm(`Delete ${ids.length} routes?`)) { await api("routes/bulk_delete", "POST", { ids }); loadRoutes(); }
+  if (!ids.length || !confirm(`Delete ${ids.length} routes?`)) return;
+  try { await api("routes/bulk_delete", "POST", { ids }); say(`${ids.length} routes deleted.`); loadRoutes(); } catch (err) { say(err.message, true); }
 };
 
 $("newCustomer").onsubmit = async e => {
