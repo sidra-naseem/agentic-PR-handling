@@ -1,3 +1,5 @@
+import csv
+import io
 import sqlite3
 import pytest
 import app as app_module
@@ -195,3 +197,21 @@ def test_failed_customer_delete_keeps_its_routes(client):
 
 def test_delete_unknown_customer_is_404(client):
     assert client.delete("/api/customers/999").status_code == 404
+
+
+@pytest.mark.parametrize("value,cell", [
+    ("=SUM(1)", "'=SUM(1)"), ("+1", "'+1"), ("-x", "'-x"), ("@a", "'@a"),
+    ("LON", "LON"), ("a=b", "a=b"), ("", ""), (None, ""), (-5, "-5"), (3, "3"),
+])
+def test_csv_cell_neutralises_formulas_like_the_worker(value, cell):
+    assert app_module.csv_cell(value) == cell
+
+
+def test_export_neutralises_formula_text_but_leaves_numbers(client):
+    con = sqlite3.connect(app_module.DB_PATH)
+    con.execute("UPDATE Routes SET Origin='=SUM(1)', Destination='@a', MinAdvanceDays=-5 WHERE RouteID=1")
+    con.commit()
+    con.close()
+    first = list(csv.reader(io.StringIO(client.get(f"/api/export?{Q}").data.decode())))[1]
+    assert first[COLS.index("Origin")] == "'=SUM(1)" and first[COLS.index("Destination")] == "'@a"
+    assert first[COLS.index("MinAdvanceDays")] == "-5"
