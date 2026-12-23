@@ -15,5 +15,6 @@ li { margin: 6px 0; }
 nav { display: flex; gap: 10px; align-items: center; }
 #loginForm { display: grid; gap: 10px; max-width: 320px; }
 #loginForm label { display: flex; flex-direction: column; font-size: 13px; }
-#loginError { color: #a00; min-height: 1.2em; }
+#loginError, #formError, #status.error { color: #a00; min-height: 1.2em; }
+#status { color: #060; min-height: 1.2em; font-weight: bold; }
 h1 { color: #005000; }
