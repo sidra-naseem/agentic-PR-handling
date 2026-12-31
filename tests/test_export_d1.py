@@ -31,3 +31,14 @@ def test_committed_files_match_export(tmp_path):
     for name in ("schema.sql", "seed.sql"):
         with open(os.path.join(ROOT, "worker", name)) as f:
             assert f.read() == (tmp_path / name).read_text()
+
+
+def test_routes_lookup_has_an_index_and_the_query_uses_it(tmp_path):
+    import sqlite3, seed
+    path = str(tmp_path / "t.db")
+    seed.make_db(path)
+    plan = sqlite3.connect(path).execute(
+        "EXPLAIN QUERY PLAN SELECT * FROM Routes WHERE CustomerID=? AND SourceSet=? ORDER BY RouteID", (1, "V1")).fetchall()
+    assert "ix_routes_cust_set" in plan[0][3]
+    export_d1.export(str(tmp_path))
+    assert "CREATE INDEX ix_routes_cust_set ON Routes (CustomerID, SourceSet)" in (tmp_path / "schema.sql").read_text()

@@ -15,6 +15,7 @@ def make_db(path):
         CREATE TABLE Routes (RouteID INTEGER PRIMARY KEY AUTOINCREMENT, {cols},
                              CustomerID INTEGER NOT NULL, SourceSet TEXT NOT NULL,
                              SourceFile TEXT NOT NULL, SourceRow INTEGER NOT NULL);
+        CREATE INDEX ix_routes_cust_set ON Routes (CustomerID, SourceSet);
     """ + SCHEMA)
     con.executemany("INSERT INTO Customers(CustomerCache) VALUES (?)", [("Acme_WH001",), ("Beta_WH002",)])
     rows = [("LON", "ABC", "BA", "ECO", "ITR,PBL", "1,2,3"), ("MAN", "DEF", "AllAirlines", "BUS", "ITR", "")]
