@@ -2,6 +2,7 @@
 // Every /api route except login, logout and me needs a session. A user sees only their own customer; admin sees all.
 import { readSession } from "./auth.js";
 import { WRITE_LIMIT, WRITE_WINDOW, auditChange, currentUser, login, logout, rateWait, who } from "./login.js";
+import { EDGE_PERIOD, overEdgeLimit } from "./edgelimit.js";
 import { clean } from "./textsafe.js";
 export const COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType", "RequestedFlightType",
   "DayOfWeek", "ReturnDays", "MinAdvanceDays", "MaxAdvanceDays", "IncludeSemiDeferredFares",
@@ -249,6 +250,11 @@ const SECURITY_HEADERS = {
 
 async function handle(request, env) {
   const { pathname, searchParams, origin } = new URL(request.url);
+  for (const binding of pathname === "/api/login" ? ["EDGE_LIMITER", "LOGIN_LIMITER"] : ["EDGE_LIMITER"]) {
+    if (await overEdgeLimit(env, binding, request)) {
+      return json({ error: "too many requests, try again later" }, 429, { "Retry-After": String(EDGE_PERIOD) });
+    }
+  }
   const sent = request.headers.get("Origin");
   if (["POST", "PUT", "DELETE"].includes(request.method)) {
     if (sent === null && cookieValue(request, "session") !== null) return json({ error: "origin header required" }, 403);
