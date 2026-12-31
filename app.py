@@ -12,6 +12,7 @@ COLS = ["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "FlightType"
         "IncludeInstantTicketingFares", "PassengerCountAdult", "PassengerCountYouth", "PassengerCountChild",
         "PassengerCountInfant", "IncludeAdditionalFareTypesNDCAPBL", "IncludeRestrictiveFareTypesNDCAPBL",
         "IncludeFlexibleFareTypesNDCAPBL", "IncludeDeferredFares", "GdsIds", "InstantSearchEnabled"]
+SET_NAME = re.compile(r"[A-Za-z0-9_.-]{1,32}")  # same rule as the Worker
 STR_COLS = {"Origin", "Destination", "Airlines", "Cabins", "FareTypes", "DayOfWeek", "ReturnDays", "GdsIds"}
 
 app = Flask(__name__, static_folder="static", static_url_path="")
@@ -363,6 +364,8 @@ def add_route():
     for key in ("CustomerID", "SourceSet"):
         if key not in d:
             return bad(f"{key} is required")
+    if not (isinstance(d["SourceSet"], str) and SET_NAME.fullmatch(d["SourceSet"])):
+        return bad("SourceSet is invalid")
     if not owns(d["CustomerID"]):
         return not_found()
     try:

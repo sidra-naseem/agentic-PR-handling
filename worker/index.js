@@ -130,6 +130,7 @@ async function deleteCustomer(env, id) {
 
 const TEXT_COLS = new Set(["Origin", "Destination", "Airlines", "Cabins", "FareTypes", "DayOfWeek", "ReturnDays",
   "GdsIds"]);
+const SET_NAME = /^[A-Za-z0-9_.-]{1,32}$/; // same rule as app.py
 const INSERT_ROUTE = `INSERT INTO Routes (${COLS.join(",")},CustomerID,SourceSet,SourceFile,SourceRow) ` +  // sql-ok: column names are constants
   `VALUES (${Array(COLS.length + 4).fill("?").join(",")})`;
 
@@ -149,7 +150,7 @@ async function addRoute(request, env, s) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return bad("body must be an object");
   if (d.CustomerID == null) return bad("CustomerID is required");
   if (d.SourceSet == null) return bad("SourceSet is required");
-  if (typeof d.SourceSet !== "string") return bad("SourceSet must be a string");
+  if (typeof d.SourceSet !== "string" || !SET_NAME.test(d.SourceSet)) return bad("SourceSet is invalid");
   if (!owns(s, d.CustomerID)) return json({ error: "not found" }, 404);
   const vals = [];
   for (const c of COLS) {

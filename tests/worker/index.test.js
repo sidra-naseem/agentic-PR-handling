@@ -272,6 +272,19 @@ test("POST /api/routes rejects a bad body with 400 and no write", async () => {
   }
 });
 
+test("POST /api/routes rejects a SourceSet that is empty, long, or has other characters", async () => {
+  for (const SourceSet of ["", "  ", "x".repeat(33), "V 1", "V1;--", "V​1", "Ｖ１"]) {
+    const db = writeDB();
+    const res = await postRoute(routeBody({ SourceSet }), db);
+    assert.equal(res.status, 400, JSON.stringify(SourceSet));
+    assert.deepEqual(await res.json(), { error: "SourceSet is invalid" });
+    assert.equal(db.calls.length, 0);
+  }
+  for (const SourceSet of ["V1", "V2", "updated", "set-1_a.b", "x".repeat(32)]) {
+    assert.equal((await postRoute(routeBody({ SourceSet }), writeDB())).status, 200, SourceSet);
+  }
+});
+
 test("customer user can add to their own customer", async () => {
   const db = writeDB();
   const res = await postRoute(routeBody(), db, await userCookie(7));

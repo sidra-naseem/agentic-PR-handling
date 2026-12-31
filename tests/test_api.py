@@ -46,6 +46,20 @@ def test_add_route_missing_field(client, missing):
     assert len(routes(client)) == 2
 
 
+@pytest.mark.parametrize("bad", ["", "  ", "x" * 33, "V 1", "V1;--", "V​1", "Ｖ１", 5, None])
+def test_add_route_rejects_invalid_source_set(client, bad):
+    row = routes(client)[0] | {"CustomerID": 1, "SourceSet": bad}
+    res = client.post("/api/routes", json=row)
+    assert res.status_code == 400
+    assert len(routes(client)) == 2
+
+
+@pytest.mark.parametrize("good", ["V1", "V2", "updated", "set-1_a.b", "x" * 32])
+def test_add_route_accepts_plain_source_set(client, good):
+    row = routes(client)[0] | {"CustomerID": 1, "SourceSet": good}
+    assert client.post("/api/routes", json=row).status_code == 200
+
+
 def test_update_route(client):
     row = routes(client)[0] | {"Origin": "BHX"}
     client.put(f"/api/routes/{row['RouteID']}", json=row)
