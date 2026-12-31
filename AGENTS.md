@@ -12,6 +12,8 @@ Flask API (`app.py`) + static UI (`static/`) over SQLite, also served by a Cloud
 - Deliberate faults are test material: no input validation on Flask write endpoints, duplicate or stale data, comma-string fields, the debug flag. Do not fix or flag them unless the task says so.
 - Real customer data never appears in git, fixtures, tests, PR text or logs. Tests use made-up rows and a temporary DB (fake D1 for JS).
 - A request that could delete data: take the non-destructive reading (relabel, do not delete) or ask.
+- User-supplied text goes through `textsafe.clean` (`worker/textsafe.js` in the Worker): NFKC, and refuse hidden, control and bidirectional characters.
+- A new Worker write route is added to `describe` in `worker/index.js`, so a successful change writes an audit row.
 - Every `/api/*` route except the login set needs a session; customer users reach only their own customer's rows (foreign ids answer 404). New routes need a test for user B on user A's id.
 - No new dependency without a reason in the task and an ADR.
 - Auth, schema, `.github/`, `agents/` and `AGENTS.md` changes always get a human merge.
