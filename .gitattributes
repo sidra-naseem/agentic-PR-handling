@@ -1,0 +1,5 @@
+# Every text file is stored and checked out with LF, whatever the OS (Windows included).
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.db binary
