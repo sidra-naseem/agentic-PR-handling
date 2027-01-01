@@ -368,3 +368,80 @@ def test_monthly_cap_blocks_the_model(monkeypatch):
     counts = {"2027-01-05": 3, "2027-01-01": 601}
     monkeypatch.setattr(r, "runs_since", lambda repo, token, since: counts[since])
     assert "this month" in r.budget_reason("o/r", "t", datetime.date(2027, 1, 5))
+
+
+def res(verdict, comments=(), tokens=(10, 5), error=False):
+    out = {"verdict": verdict, "summary": f"{verdict} summary", "comments": list(comments),
+           "usage": {"model": "m", "input_tokens": tokens[0], "output_tokens": tokens[1]}}
+    return {**out, "error": True} if error else out
+
+
+@pytest.mark.parametrize("a,b,verdict", [
+    ("APPROVE", "APPROVE", "APPROVE"),
+    ("REQUEST_CHANGES", "REQUEST_CHANGES", "REQUEST_CHANGES"),
+    ("ESCALATE", "ESCALATE", "ESCALATE"),
+    ("APPROVE", "REQUEST_CHANGES", "ESCALATE"),
+    ("REQUEST_CHANGES", "APPROVE", "ESCALATE"),
+    ("APPROVE", "ESCALATE", "ESCALATE"),
+])
+def test_two_reviews_must_agree_or_the_pr_escalates(a, b, verdict):
+    assert r.combine(res(a), res(b))["verdict"] == verdict
+
+
+def test_a_disagreement_names_both_verdicts_and_keeps_both_reviews_comments():
+    c1, c2 = {"path": "a.py", "line": 1, "body": "x"}, {"path": "b.py", "line": 2, "body": "y"}
+    out = r.combine(res("APPROVE", [c1]), res("REQUEST_CHANGES", [c2]))
+    assert "APPROVE" in out["summary"] and "REQUEST_CHANGES" in out["summary"] and "human" in out["summary"]
+    assert out["comments"] == [c1, c2]
+
+
+def test_combined_comments_stay_within_the_comment_limit():
+    many = [{"path": "a.py", "line": i, "body": "x"} for i in range(r.MAX_COMMENTS)]
+    assert len(r.combine(res("APPROVE", many), res("REQUEST_CHANGES", many))["comments"]) == r.MAX_COMMENTS
+
+
+def test_combined_usage_adds_both_calls():
+    out = r.combine(res("APPROVE", tokens=(10, 5)), res("APPROVE", tokens=(20, 7)))
+    assert out["usage"]["input_tokens"] == 30 and out["usage"]["output_tokens"] == 12
+    assert "2 reviews" in r.render(out)
+
+
+def test_a_failed_call_in_either_review_is_an_error_escalation():
+    for a, b in ((res("ESCALATE", error=True), res("APPROVE")), (res("APPROVE"), res("ESCALATE", error=True))):
+        out = r.combine(a, b)
+        assert out["verdict"] == "ESCALATE" and out.get("error") is True
+
+
+def test_ask_twice_calls_the_model_twice_with_the_same_input():
+    calls = []
+    out = r.ask_twice("t", "b", "DIFF", "FACTS", ask=lambda *a: calls.append(a) or res("APPROVE"))
+    assert out["verdict"] == "APPROVE" and calls == [("t", "b", "DIFF", "FACTS")] * 2
+
+
+def test_main_escalates_when_the_two_model_reviews_disagree(monkeypatch):
+    import sys, types
+    posted, replies = [], iter(["APPROVE", "REQUEST_CHANGES"])
+
+    def fake_gh(path, token, **kw):
+        if "/actions/workflows/" in path:
+            return types.SimpleNamespace(status_code=200, json=lambda: {"workflow_runs": runs_page(1)})
+        if path.endswith("/reviews"):
+            posted.append(kw["json"])
+            return types.SimpleNamespace(status_code=200, json=lambda: {})
+        if "/files?per_page=100" in path:
+            return types.SimpleNamespace(status_code=200, json=lambda: rows(("app.py", 3, 0), ("tests/test_a.py", 5, 0)))
+        return types.SimpleNamespace(status_code=200, json=lambda: {"draft": False, "title": "t", "body": "b", "changed_files": 2,
+                                                                    "head": {"sha": "abc"}}, text="+x = 1")
+
+    class Messages:
+        def create(self, **kw):
+            text = '{"verdict":"%s","summary":"s","comments":[]}' % next(replies)
+            return types.SimpleNamespace(content=[types.SimpleNamespace(type="text", text=text)], stop_reason="end_turn",
+                                         usage=types.SimpleNamespace(input_tokens=1, output_tokens=1))
+    fake = types.SimpleNamespace(Anthropic=lambda: types.SimpleNamespace(messages=Messages()), APIError=Exception)
+    monkeypatch.setitem(sys.modules, "anthropic", fake)
+    monkeypatch.setattr(r, "gh", fake_gh)
+    for k, v in {"GITHUB_REPOSITORY": "o/r", "PR_NUMBER": "9", "GITHUB_TOKEN": "t"}.items():
+        monkeypatch.setenv(k, v)
+    assert r.main() == 1
+    assert posted[0]["event"] == "COMMENT" and "ESCALATE" in posted[0]["body"] and "disagreed" in posted[0]["body"]

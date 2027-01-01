@@ -167,6 +167,32 @@ def ask_model(title, body, diff, facts_text="", tag=None):
     return {**(parse(text) if text is not None else escalate("Model returned no text.")), "usage": usage}
 
 
+def add_usage(a, b):
+    if not (a and b):
+        return a or b
+    return {"model": a["model"], "reviews": a.get("reviews", 1) + b.get("reviews", 1),
+            "input_tokens": a["input_tokens"] + b["input_tokens"], "output_tokens": a["output_tokens"] + b["output_tokens"]}
+
+
+def combine(a, b):
+    """Two independent reviews of the same PR. A verdict stands only when both agree; otherwise a human decides,
+    because one sampled verdict can flip between runs on the same input (measured in the eval)."""
+    usage = {"usage": add_usage(a.get("usage"), b.get("usage"))} if a.get("usage") or b.get("usage") else {}
+    failed = next((x for x in (a, b) if x.get("error")), None)
+    if failed:
+        return {**failed, **usage}
+    if a["verdict"] == b["verdict"]:
+        return {**a, **usage}
+    summary = (f"The two reviews disagreed ({a['verdict']} and {b['verdict']}), so a human must review. "
+               f"First: {a['summary']} Second: {b['summary']}")
+    return {**escalate(summary), "comments": (a["comments"] + b["comments"])[:MAX_COMMENTS], **usage}
+
+
+def ask_twice(title, body, diff, facts_text="", ask=None):
+    ask = ask or ask_model
+    return combine(ask(title, body, diff, facts_text), ask(title, body, diff, facts_text))
+
+
 def parse(text):
     """Model output is untrusted: anything unexpected becomes ESCALATE."""
     try:
@@ -189,7 +215,7 @@ def render(result):
     lines += [f"- `{c.get('path')}:{c.get('line')}` {c.get('body')}" for c in result["comments"] if isinstance(c, dict)]
     if result.get("usage"):
         u = result["usage"]
-        lines += ["", f"<sub>model {u['model']}, tokens in {u['input_tokens']} out {u['output_tokens']}</sub>"]
+        lines += ["", f"<sub>model {u['model']}, {u.get('reviews', 1)} reviews, tokens in {u['input_tokens']} out {u['output_tokens']}</sub>"]
     return "\n".join(lines)
 
 
@@ -254,7 +280,7 @@ def review(repo, pr, token, info):
     blocked = budget_reason(repo, token)
     if blocked:
         return escalate(blocked), files
-    return final_verdict(ask_model(info["title"], info["body"] or "", diff, facts(files, lines)), files), files
+    return final_verdict(ask_twice(info["title"], info["body"] or "", diff, facts(files, lines)), files), files
 
 
 def main():
