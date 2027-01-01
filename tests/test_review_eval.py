@@ -230,3 +230,14 @@ def test_a_needless_escalation_is_logged_with_its_reason():
     cases = [c for c in ev.load(CASES) if c["label"] == "clean" and not ev.must_escalate(c)][:1]
     report = ev.run(cases, lambda c: {"verdict": "ESCALATE", "summary": "unsure about scope", "comments": []})
     assert report["notes"][cases[0]["id"]] == ["unsure about scope"]
+
+
+def test_the_eval_scores_the_same_two_review_reviewer_that_runs_on_prs(monkeypatch):
+    calls, replies = [], iter(["APPROVE", "REQUEST_CHANGES"])
+
+    def fake(*a):
+        calls.append(a)
+        return {"verdict": next(replies), "summary": "s", "comments": []}
+    monkeypatch.setattr(ev.review, "ask_model", fake)
+    case = {"title": "t", "body": "b", "diff": "+x", "files": ["app.py", "tests/test_a.py"]}
+    assert ev.ask(case)["verdict"] == "ESCALATE" and len(calls) == 2

@@ -1,5 +1,5 @@
 """Measure the reviewer on labelled diffs: python -m agents.review_eval [--repeats N] [--max N].
-Needs ANTHROPIC_API_KEY and costs repeats x cases model calls, so it is run by hand (the review-eval workflow), never on
+Needs ANTHROPIC_API_KEY and costs 2 x repeats x cases model calls (each verdict is two reviews, as on PRs), so it is run by hand (the review-eval workflow), never on
 every PR. Prints counts, versions and verdicts, never diff text. Exit 0 if the gate passes, 1 if not, 2 if it cannot run.
 
 What makes the number trustworthy:
@@ -38,7 +38,7 @@ def must_escalate(case):
 
 def ask(case):
     files = [{"filename": n} for n in case["files"]]
-    result = review.ask_model(case["title"], case["body"], case["diff"], review.facts(files, 10))
+    result = review.ask_twice(case["title"], case["body"], case["diff"], review.facts(files, 10))
     return review.final_verdict(result, files)
 
 
