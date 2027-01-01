@@ -5,7 +5,8 @@ import textsafe
 
 MIN_LEN, MAX_LEN = 12, 128
 RESET_HOURS = 1
-MAX_FAILS, WINDOW = 5, 15 * 60
+MAX_FAILS, WINDOW = 5, 15 * 60  # per IP
+EMAIL_MAX_FAILS = 50  # per email from any IP: stops spread-out guessing, but 5 bad tries cannot lock a user out
 PUBLIC_LIMIT, PUBLIC_WINDOW = 10, 3600  # signup and reset, per IP
 WRITE_LIMIT, WRITE_WINDOW = 120, 60  # data changes, per user
 MAX_RATE_WINDOW = 3600
@@ -40,6 +41,12 @@ MIGRATIONS = [
               "ALTER TABLE Users DROP COLUMN SessionsRevokedAt;"),
     Migration(3, "rate hits", "CREATE TABLE IF NOT EXISTS RateHits (Key TEXT NOT NULL, At REAL NOT NULL);",
               "DROP TABLE IF EXISTS RateHits;"),
+    Migration(4, "limiter and audit indexes",
+              "CREATE INDEX IF NOT EXISTS ix_ratehits_key_at ON RateHits (Key, At); "
+              "CREATE INDEX IF NOT EXISTS ix_loginfailures_key_at ON LoginFailures (Key, At); "
+              "CREATE INDEX IF NOT EXISTS ix_authevents_at ON AuthEvents (At);",
+              "DROP INDEX IF EXISTS ix_ratehits_key_at; DROP INDEX IF EXISTS ix_loginfailures_key_at; "
+              "DROP INDEX IF EXISTS ix_authevents_at;"),
 ]
 
 log = logging.getLogger("auth")
@@ -107,13 +114,18 @@ def login_keys(email, ip):
     return [f"ip:{ip}", f"email:{(textsafe.clean(email) or email).strip().lower()[:254]}"]
 
 
+def fail_limit(key):
+    return EMAIL_MAX_FAILS if key.startswith("email:") else MAX_FAILS
+
+
 def blocked_for(con, keys):
     """Seconds until a login attempt is allowed again; 0 means allowed now."""
     now, wait = clock(), 0
     for key in keys:
         times = [r[0] for r in con.execute("SELECT At FROM LoginFailures WHERE Key=? AND At>? ORDER BY At", (key, now - WINDOW))]
-        if len(times) >= MAX_FAILS:
-            wait = max(wait, math.ceil(times[0] + WINDOW - now))
+        limit = fail_limit(key)
+        if len(times) >= limit:
+            wait = max(wait, math.ceil(times[-limit] + WINDOW - now))
     return wait
 
 
@@ -135,6 +147,24 @@ def rate_wait(con, key, limit, window):
     con.execute("INSERT INTO RateHits(Key, At) VALUES (?, ?)", (key, now))
     con.commit()
     return 0
+
+
+def now_ms():
+    return int(clock() * 1000)
+
+
+def revoke_sessions(con, user_id):
+    """Every session of this user issued up to now stops working (logout, password change). Same rule as the Worker."""
+    con.execute("UPDATE Users SET SessionsRevokedAt=? WHERE UserID=?", (now_ms(), user_id))
+
+
+def session_iat(revoked_at):
+    """Issue time for a new session: now, but always after the last revocation (same millisecond included)."""
+    return max(now_ms(), (revoked_at or 0) + 1)
+
+
+def session_valid(iat, revoked_at):
+    return not (revoked_at and revoked_at > 0 and (iat or 0) <= revoked_at)
 
 
 def clear_failures(con, keys):
@@ -288,6 +318,7 @@ def set_password(path, email, password):
             raise AuthError("no such user")
         con.execute("UPDATE Users SET PasswordHash=? WHERE UserID=?", (hash_password(password), user[0]))
         con.execute("DELETE FROM ResetTokens WHERE UserID=?", user)
+        revoke_sessions(con, user[0])
         con.commit()
     finally:
         con.close()
@@ -352,6 +383,7 @@ def reset_password(con, email, token, password):
         raise BadToken("invalid or expired token")
     con.execute("UPDATE Users SET PasswordHash=? WHERE UserID=?", (hash_password(password), row[0]))
     con.execute("DELETE FROM ResetTokens WHERE UserID=?", row)
+    revoke_sessions(con, row[0])
     con.commit()
 
 

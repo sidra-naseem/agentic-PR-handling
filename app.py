@@ -48,6 +48,8 @@ def run(sql, args=()):
 
 
 MAX_BULK = 1000
+MAX_TEXT = 200  # longest real value is 44 characters; caps what one account can store per row
+MAX_ROUTES_PER_CUSTOMER = 50_000  # largest real customer has about 8,000
 INT_TEXT = re.compile(r"\s*[+-]?[0-9]+\s*")
 
 
@@ -68,7 +70,7 @@ def values(d):
     for c in COLS:
         v = d.get(c)
         v = textsafe.clean(v) if c in STR_COLS else to_int(v)
-        if v is None:
+        if v is None or (c in STR_COLS and len(v) > MAX_TEXT):
             raise ValueError(f"{c} is invalid")
         out.append(v)
     return out
@@ -114,9 +116,12 @@ def who(row):
 
 
 def current_user():
-    row = db().execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE UserID=?",
-                       (session.get("uid"),)).fetchone() if "uid" in session else None
-    return row
+    """The session's user as the database sees it now; None if unknown or the session was revoked (logout, reset)."""
+    if "uid" not in session:
+        return None
+    row = db().execute("SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID, SessionsRevokedAt FROM Users WHERE UserID=?",
+                       (session.get("uid"),)).fetchone()
+    return row[:5] if row and auth.session_valid(session.get("iat"), row[5]) else None
 
 
 SECURITY_HEADERS = {
@@ -236,8 +241,9 @@ def login():
         return jsonify(error="invalid email or password"), 401
     auth.clear_failures(db(), keys[1:])
     audit("login", "ok", user[1])
+    revoked = db().execute("SELECT SessionsRevokedAt FROM Users WHERE UserID=?", (user[0],)).fetchone()[0]
     session.clear()
-    session["uid"], session.permanent = user[0], True
+    session["uid"], session["iat"], session.permanent = user[0], auth.session_iat(revoked), True
     return jsonify(who(user))
 
 
@@ -246,6 +252,9 @@ def logout():
     if not request.is_json:
         return jsonify(error="JSON content type is required"), 415
     user = current_user()
+    if user:
+        auth.revoke_sessions(db(), user[0])  # every session of this user ends, like the Worker
+        db().commit()
     audit("logout", "ok", user[1] if user else None)
     session.clear()
     return jsonify(ok=True)
@@ -372,7 +381,12 @@ def add_route():
         vals = values(d)
     except ValueError as e:
         return bad(str(e))
-    run(INSERT, vals + [d["CustomerID"], d["SourceSet"], "ui", 0])
+    cid = to_int(d["CustomerID"])
+    if cid is None or not query("SELECT 1 FROM Customers WHERE CustomerID=?", (cid,)):
+        return jsonify(error="customer not found"), 404
+    if query("SELECT COUNT(*) n FROM Routes WHERE CustomerID=?", (cid,))[0]["n"] >= MAX_ROUTES_PER_CUSTOMER:
+        return jsonify(error=f"route limit reached ({MAX_ROUTES_PER_CUSTOMER} per customer)"), 409
+    run(INSERT, vals + [cid, d["SourceSet"], "ui", 0])
     audit_change("route_add", f"customer={d['CustomerID']}")
     return jsonify(ok=True)
 

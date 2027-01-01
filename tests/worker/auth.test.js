@@ -177,19 +177,32 @@ test("customer writes are admin only", async () => {
     assert.equal((await call(env, m, p, { cookie: c, body: { name: "x" } })).status, 403, `${m} ${p}`);
 });
 
-test("five failures block even the right password, per email and per IP, then clear after the window", async () => {
+test("five failures block that IP even with the right password, not the user elsewhere, then clear after the window", async () => {
   const env = await setup();
   let now = 2_000_000_000_000;
   const t = mock.method(Date, "now", () => now);
   try {
     for (let i = 0; i < 5; i++) assert.equal((await login(env, "ann@example.com", "wrong passphrase!", { ip: "5.5.5.5" })).status, 401);
-    const blocked = await login(env, "ann@example.com", PW, { ip: "6.6.6.6" });
+    const blocked = await login(env, "ann@example.com", PW, { ip: "5.5.5.5" });
     assert.equal(blocked.status, 429);
     assert.ok(Number(blocked.headers.get("retry-after")) > 0 && Number(blocked.headers.get("retry-after")) <= 900);
-    assert.equal((await login(env, "boss@example.com", PW, { ip: "6.6.6.6" })).status, 200);
     assert.equal((await login(env, "boss@example.com", PW, { ip: "5.5.5.5" })).status, 429);
+    assert.equal((await login(env, "boss@example.com", PW, { ip: "6.6.6.6" })).status, 200);
+    assert.equal((await login(env, "ann@example.com", PW, { ip: "6.6.6.6" })).status, 200);
     now += 901_000;
     assert.equal((await login(env, "ann@example.com", PW, { ip: "5.5.5.5" })).status, 200);
+  } finally { t.mock.restore(); }
+});
+
+test("fifty failures for one email spread over many IPs lock that email everywhere", async () => {
+  const env = await setup();
+  const t = mock.method(Date, "now", () => 2_000_000_000_000);
+  try {
+    for (let i = 0; i < 50; i++) {
+      assert.equal((await login(env, "ann@example.com", "wrong passphrase!", { ip: `7.0.${Math.floor(i / 5)}.1` })).status, 401);
+    }
+    assert.equal((await login(env, "ann@example.com", PW, { ip: "8.8.8.8" })).status, 429);
+    assert.equal((await login(env, "boss@example.com", PW, { ip: "8.8.8.8" })).status, 200);
   } finally { t.mock.restore(); }
 });
 
@@ -229,4 +242,18 @@ test("login refuses an email with hidden characters and still counts the failure
     assert.equal((await login(env, email)).status, 401);
   }
   assert.equal(env.DB.failures.length, 6); // ip and email key for each of the three
+});
+
+test("a login in the same millisecond as a logout gets a session issued after the revocation", async () => {
+  const env = await setup();
+  const t = mock.method(Date, "now", () => 2_000_000_000_000);
+  try {
+    const first = cookieOf(await login(env));
+    assert.equal((await call(env, "POST", "/api/logout", { cookie: first, body: {} })).status, 200);
+    const ann = env.DB.users.find((u) => u.Email === "ann@example.com");
+    ann.SessionsRevokedAt = 2_000_000_000_000;
+    const again = cookieOf(await login(env));
+    assert.equal((await call(env, "GET", "/api/me", { cookie: again })).status, 200);
+    assert.equal((await call(env, "GET", "/api/me", { cookie: first })).status, 401);
+  } finally { t.mock.restore(); }
 });

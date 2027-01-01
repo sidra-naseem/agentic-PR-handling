@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { COLS } from "../../worker/index.js";
+import worker, { COLS, MAX_BODY, MAX_ROUTES_PER_CUSTOMER, MAX_TEXT } from "../../worker/index.js";
 import { makeSession } from "../../worker/auth.js";
 import { users, withUsers } from "./helpers.js";
 
@@ -111,14 +111,20 @@ test("POST /api/columns returns 501", async () => {
 });
 
 // Write endpoints. opts: fail (Error to throw), changes (rows affected), lastId.
-const writeDB = ({ fail, changes = 1, lastId = 5 } = {}) => {
-  const db = { calls: [], batches: [] };
+// quota answers the route add's "customer known, rows so far" lookup; it is not recorded in calls.
+const writeDB = ({ fail, changes = 1, lastId = 5, quota = { known: 1, n: 0 } } = {}) => {
+  const db = { calls: [], batches: [], lookups: [] };
   const check = () => { if (fail) throw fail; };
   db.prepare = (sql) => {
     const stmt = { sql, args: [] };
     stmt.bind = (...args) => {
       stmt.args = args;
       return stmt;
+    };
+    stmt.all = async () => {
+      check();
+      db.lookups.push(stmt);
+      return { results: [quota] };
     };
     stmt.run = async () => {
       check();
@@ -521,4 +527,43 @@ test("route text with hidden characters is rejected, lookalikes stored in NFKC f
   const db = writeDB();
   assert.equal((await postRoute(routeBody({ Origin: "ＬＨＲ" }), db)).status, 200);
   assert.equal(db.calls[0].args[0], "LHR");
+});
+
+test("a route for a customer that does not exist is refused with 404 and no write", async () => {
+  const db = writeDB({ quota: { known: 0, n: 0 } });
+  const res = await postRoute(routeBody({ CustomerID: 999 }), db);
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: "customer not found" });
+  assert.equal(db.calls.length, 0);
+  assert.deepEqual(db.lookups[0].args, [999, 999]);
+});
+
+test("a customer at the route limit gets 409 and no write", async () => {
+  const db = writeDB({ quota: { known: 1, n: MAX_ROUTES_PER_CUSTOMER } });
+  const res = await postRoute(routeBody(), db);
+  assert.equal(res.status, 409);
+  assert.match((await res.json()).error, /route limit/);
+  assert.equal(db.calls.length, 0);
+});
+
+test("route text longer than MAX_TEXT is refused on add and update", async () => {
+  const long = routeBody({ Origin: "L".repeat(MAX_TEXT + 1) });
+  const db = writeDB();
+  assert.equal((await postRoute(long, db)).status, 400);
+  const put = await worker.fetch(new Request("http://x/api/routes/3", { method: "PUT", headers: ADMIN, body: JSON.stringify(long) }),
+    authed({ DB: db }));
+  assert.equal(put.status, 400);
+  assert.equal(db.calls.length, 0);
+  assert.equal((await postRoute(routeBody({ Origin: "L".repeat(MAX_TEXT) }), writeDB())).status, 200);
+});
+
+test("a write body over MAX_BODY is refused with 413 before any D1 call", async () => {
+  const db = writeDB();
+  const res = await postRoute(routeBody({ Airlines: "A".repeat(MAX_BODY) }), db);
+  assert.equal(res.status, 413);
+  assert.deepEqual(await res.json(), { error: "request too large" });
+  assert.equal(db.calls.length + db.lookups.length, 0);
+  const lying = await worker.fetch(new Request("http://x/api/routes", { method: "POST",
+    headers: { ...ADMIN, "Content-Length": String(MAX_BODY + 1) }, body: "{}" }), authed({ DB: writeDB() }));
+  assert.equal(lying.status, 413);
 });

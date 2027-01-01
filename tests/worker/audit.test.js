@@ -14,7 +14,7 @@ function fake({ changes = 1, failAudit = false } = {}) {
   const stmt = (sql) => ({
     args: [],
     bind(...a) { this.args = a; return this; },
-    async all() { return { results: [] }; },
+    async all() { return { results: /COUNT\(\*\)/.test(sql) ? [{ known: 1, n: 0 }] : [] }; },
     async run() {
       if (/INSERT INTO AuthEvents/.test(sql)) {
         if (failAudit) throw new Error("no such table");

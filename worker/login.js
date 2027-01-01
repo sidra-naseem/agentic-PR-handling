@@ -2,7 +2,8 @@
 import { clean } from "./textsafe.js";
 import { SESSION_SECONDS, hashPassword, makeSession, verifyPassword } from "./auth.js";
 
-const MAX_FAILS = 5;
+const MAX_FAILS = 5; // per IP
+const EMAIL_MAX_FAILS = 50; // per email from any IP: stops spread-out guessing, but 5 bad tries cannot lock a user out
 const WINDOW = 15 * 60;
 const MAX_PASSWORD = 128;
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers });
@@ -28,7 +29,8 @@ async function blockedFor(env, keys) {
   let wait = 0;
   for (const key of keys) {
     const rows = await all(env, "SELECT At FROM LoginFailures WHERE Key=? AND At>? ORDER BY At", [key, now - WINDOW]);
-    if (rows.length >= MAX_FAILS) wait = Math.max(wait, Math.ceil(rows[0].At + WINDOW - now));
+    const limit = key.startsWith("email:") ? EMAIL_MAX_FAILS : MAX_FAILS;
+    if (rows.length >= limit) wait = Math.max(wait, Math.ceil(rows[rows.length - limit].At + WINDOW - now));
   }
   return wait;
 }
@@ -42,7 +44,7 @@ async function recordFailure(env, keys) {
 async function checkPassword(env, email, password) {
   const name = clean(email);
   if (name === null || typeof password !== "string" || password.length > MAX_PASSWORD) return null;
-  const [user] = await all(env, "SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID FROM Users WHERE Email=?", [name]);
+  const [user] = await all(env, "SELECT UserID, Email, PasswordHash, IsAdmin, CustomerID, SessionsRevokedAt FROM Users WHERE Email=?", [name]);
   dummy ??= await hashPassword("dummy password for equal timing");
   const good = await verifyPassword(user ? user.PasswordHash : dummy, password);
   return user && good ? user : null;
@@ -69,7 +71,9 @@ export async function login(request, env) {
     }
     await run(env, "DELETE FROM LoginFailures WHERE Key=?", keys.slice(1));
     await audit(env, "login", "ok", user.Email, ip);
-    const claims = { uid: user.UserID, email: user.Email, admin: user.IsAdmin ? 1 : 0, cid: user.CustomerID };
+    // Issued after the last revocation, even within the same millisecond as a logout.
+    const iat = Math.max(Date.now(), (user.SessionsRevokedAt || 0) + 1);
+    const claims = { uid: user.UserID, email: user.Email, admin: user.IsAdmin ? 1 : 0, cid: user.CustomerID, iat };
     const token = await makeSession(env.SESSION_SECRET, claims);
     return json(who(claims), 200, { "Set-Cookie": cookie(token, SESSION_SECONDS) });
   } catch (err) {
