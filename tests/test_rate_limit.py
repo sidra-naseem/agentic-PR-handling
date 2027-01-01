@@ -30,6 +30,13 @@ def fail(n, **kw):
         assert attempt(**kw).status_code == 401
 
 
+def fail_spread(n, email="ann@example.com", first_ip=100):
+    """n failures for one email, at most MAX_FAILS per IP, so no single IP is blocked."""
+    for i in range(n):
+        ip = f"10.1.{first_ip + i // auth.MAX_FAILS}.1"
+        assert attempt(email=email if i % 2 else email.upper(), ip=ip).status_code == 401
+
+
 def test_five_failures_then_429_even_with_the_right_password(users):
     fail(5)
     r = attempt(password=PW)
@@ -51,9 +58,21 @@ def test_blocked_attempts_do_not_extend_the_block(users, clock):
     assert attempt(password=PW).status_code == 200
 
 
-def test_the_limit_is_per_email_so_another_ip_cannot_get_past_it(users):
+def test_five_failures_from_one_ip_do_not_lock_the_user_out_from_another(users):
     fail(5, ip="10.0.0.1")
-    assert attempt(ip="10.0.0.2", password=PW).status_code == 429
+    assert attempt(ip="10.0.0.1", password=PW).status_code == 429
+    assert attempt(ip="10.0.0.2", password=PW).status_code == 200
+
+
+def test_guessing_spread_over_many_ips_locks_the_email_everywhere(users):
+    fail_spread(auth.EMAIL_MAX_FAILS)
+    r = attempt(ip="10.0.0.77", password=PW)
+    assert r.status_code == 429 and 0 < int(r.headers["Retry-After"]) <= auth.WINDOW
+
+
+def test_one_failure_below_the_email_limit_still_lets_the_user_in(users):
+    fail_spread(auth.EMAIL_MAX_FAILS - 1)
+    assert attempt(ip="10.0.0.77", password=PW).status_code == 200
 
 
 def test_the_limit_is_per_ip_across_different_emails(users):
@@ -69,16 +88,15 @@ def test_other_users_are_not_locked_out_by_someone_elses_failures(users):
 
 
 def test_email_counter_ignores_case(users):
-    fail(3, email="ANN@example.com")
-    fail(2, email="ann@Example.com", ip="10.0.0.2")
-    assert attempt(password=PW, ip="10.0.0.3").status_code == 429
+    fail_spread(auth.EMAIL_MAX_FAILS)  # alternates ANN@EXAMPLE.COM and ann@example.com
+    assert attempt(email="Ann@Example.com", password=PW, ip="10.0.0.3").status_code == 429
 
 
 def test_success_resets_only_that_users_email_counter(users):
-    fail(4, email="ann@example.com", ip="10.0.0.1")
-    fail(4, email="bob@example.com", ip="10.0.0.2")
+    fail_spread(auth.EMAIL_MAX_FAILS - 1, email="ann@example.com")
+    fail_spread(auth.EMAIL_MAX_FAILS - 1, email="bob@example.com", first_ip=150)
     assert attempt(email="ann@example.com", password=PW, ip="10.0.0.3").status_code == 200
-    fail(4, email="ann@example.com", ip="10.0.0.4")
+    fail_spread(auth.EMAIL_MAX_FAILS - 1, email="ann@example.com", first_ip=200)
     assert attempt(email="ann@example.com", password=PW, ip="10.0.0.5").status_code == 200
     assert attempt(email="bob@example.com", ip="10.0.0.6").status_code == 401
     assert attempt(email="bob@example.com", password=PW, ip="10.0.0.7").status_code == 429
@@ -109,7 +127,8 @@ def test_only_email_and_ip_are_stored_never_the_password(users):
 
 
 def test_unlock_script_clears_a_locked_email(users):
-    fail(5)
+    fail_spread(auth.EMAIL_MAX_FAILS)
+    assert attempt(password=PW, ip="10.0.0.2").status_code == 429
     spec = importlib.util.spec_from_file_location("user_script", os.path.join(os.path.dirname(__file__), "..", "scripts", "user.py"))
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

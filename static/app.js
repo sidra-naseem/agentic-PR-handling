@@ -40,8 +40,8 @@ async function loadCustomers() {
 
 async function loadRoutes() {
   if (!cid()) return;
-  rows = await api(`routes?customer_id=${cid()}&version=${ver()}`);
-  $("export").href = `/api/export?customer_id=${cid()}&version=${ver()}`;
+  rows = await api(`routes?customer_id=${encodeURIComponent(cid())}&version=${encodeURIComponent(ver())}`);
+  $("export").href = `/api/export?customer_id=${encodeURIComponent(cid())}&version=${encodeURIComponent(ver())}`;
   drawTable();
 }
 

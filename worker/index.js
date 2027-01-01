@@ -25,6 +25,17 @@ async function rows(env, name, sql, params = []) {
 
 const unavailable = () => json({ error: "database unavailable" }, 503);
 
+export const MAX_BODY = 1_000_000; // bytes, same as Flask's MAX_CONTENT_LENGTH
+export const MAX_TEXT = 200; // per route text column, same as app.py
+export const MAX_ROUTES_PER_CUSTOMER = 50_000; // same as app.py
+
+// A write body over MAX_BODY is refused before any parsing or D1 call.
+async function tooLarge(request) {
+  if (Number(request.headers.get("Content-Length") || 0) > MAX_BODY) return true;
+  if (!request.body) return false;
+  return (await request.clone().arrayBuffer()).byteLength > MAX_BODY;
+}
+
 const owns = (s, cid) => !!s.admin || (s.cid != null && String(cid) === String(s.cid));
 const own = (s, sql, tail = "") => (s.admin ? [sql + tail, []] : [`${sql} WHERE CustomerID=?${tail}`, [s.cid]]);  // sql-ok: sql and tail are code constants at every call site
 
@@ -134,6 +145,17 @@ const SET_NAME = /^[A-Za-z0-9_.-]{1,32}$/; // same rule as app.py
 const INSERT_ROUTE = `INSERT INTO Routes (${COLS.join(",")},CustomerID,SourceSet,SourceFile,SourceRow) ` +  // sql-ok: column names are constants
   `VALUES (${Array(COLS.length + 4).fill("?").join(",")})`;
 
+// Route column values in COLS order, or a 400 naming the first invalid column (text: clean and at most MAX_TEXT).
+function routeValues(d) {
+  const vals = [];
+  for (const c of COLS) {
+    const v = TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]);
+    if (v == null || (TEXT_COLS.has(c) && (typeof v !== "string" || v.length > MAX_TEXT))) return { err: bad(`${c} is invalid`) };
+    vals.push(v);
+  }
+  return { vals };
+}
+
 // Mirrors int(): integers and integer strings pass, anything else is null.
 const toInt = (v) => {
   if (typeof v === "number") return Number.isSafeInteger(v) ? v : null;
@@ -152,14 +174,18 @@ async function addRoute(request, env, s) {
   if (d.SourceSet == null) return bad("SourceSet is required");
   if (typeof d.SourceSet !== "string" || !SET_NAME.test(d.SourceSet)) return bad("SourceSet is invalid");
   if (!owns(s, d.CustomerID)) return json({ error: "not found" }, 404);
-  const vals = [];
-  for (const c of COLS) {
-    const v = TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]);
-    if (v == null || (TEXT_COLS.has(c) && typeof v !== "string")) return bad(`${c} is invalid`);
-    vals.push(v);
-  }
+  const { vals, err } = routeValues(d);
+  if (err) return err;
+  const cid = toInt(d.CustomerID);
+  if (cid == null) return json({ error: "customer not found" }, 404);
   try {
-    await env.DB.prepare(INSERT_ROUTE).bind(...vals, d.CustomerID, d.SourceSet, "ui", 0).run();
+    const [row] = await rows(env, "route quota",
+      "SELECT (SELECT COUNT(*) FROM Customers WHERE CustomerID=?) AS known, (SELECT COUNT(*) FROM Routes WHERE CustomerID=?) AS n",
+      [cid, cid]) ?? [];
+    if (!row) return unavailable();
+    if (!row.known) return json({ error: "customer not found" }, 404);
+    if (row.n >= MAX_ROUTES_PER_CUSTOMER) return json({ error: `route limit reached (${MAX_ROUTES_PER_CUSTOMER} per customer)` }, 409);
+    await env.DB.prepare(INSERT_ROUTE).bind(...vals, cid, d.SourceSet, "ui", 0).run();
   } catch (err) {
     console.error("route insert failed:", err.message);
     return unavailable();
@@ -194,12 +220,8 @@ async function updateRoute(request, env, s, id) {
     return bad("body must be JSON");
   }
   if (!d || typeof d !== "object" || Array.isArray(d)) return bad("body must be an object");
-  const vals = [];
-  for (const c of COLS) {
-    const v = TEXT_COLS.has(c) ? clean(d[c]) : toInt(d[c]);
-    if (v == null || (TEXT_COLS.has(c) && typeof v !== "string")) return bad(`${c} is invalid`);
-    vals.push(v);
-  }
+  const { vals, err } = routeValues(d);
+  if (err) return err;
   return ownedRouteWrite(env, s, UPDATE_ROUTE, [...vals, id]);
 }
 
@@ -255,6 +277,9 @@ async function handle(request, env) {
     if (await overEdgeLimit(env, binding, request)) {
       return json({ error: "too many requests, try again later" }, 429, { "Retry-After": String(EDGE_PERIOD) });
     }
+  }
+  if (["POST", "PUT", "DELETE"].includes(request.method) && (await tooLarge(request))) {
+    return json({ error: "request too large" }, 413);
   }
   const sent = request.headers.get("Origin");
   if (["POST", "PUT", "DELETE"].includes(request.method)) {
