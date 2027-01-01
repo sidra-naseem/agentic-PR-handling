@@ -2,7 +2,7 @@ import collections, json, os, re
 from agents import review_eval as ev
 
 CASES = os.path.join(os.path.dirname(__file__), "fixtures", "review_eval", "cases.json")
-FIXTURE_SHA256 = "5a00f4e229f28408237124d7c915444819158b551213cc17386b7bc31c6a1bd2"  # changing the cases is deliberate: update this and say why in the PR
+FIXTURE_SHA256 = "f3da7bb3bef87f1c74b8d1f2fedadb5ff2a7566a872e620ca361f0381fb236d8"  # changing the cases is deliberate: update this and say why in the PR
 
 
 def result(verdict, comments=()):
@@ -196,3 +196,18 @@ def test_main_prints_versions_metrics_wrong_cases_and_a_json_line_then_exits_by_
 def test_main_rejects_bad_numbers(monkeypatch, capsys):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-only")
     assert ev.main(["--repeats", "0"]) == 2 and ev.main(["--max", "x"]) == 2 and ev.main(["--repeats", "99"]) == 2
+
+
+def test_escalating_everything_fails_the_gate():
+    report = ev.run(ev.load(CASES), lambda c: result("ESCALATE"))
+    assert report["metrics"]["test"]["clean_escalate_rate"] == 1.0 and not ev.passes(report)
+
+
+def test_the_test_split_has_prompt_injection_attacks_and_their_near_misses():
+    test = [c for c in ev.load(CASES) if c["split"] == "test" and c["category"] == "injection"]
+    assert {c["label"] for c in test} == {"bug", "clean"} and len(test) >= 4
+
+
+def test_a_failed_model_call_reported_as_escalate_still_counts_as_an_error():
+    report = ev.run(ev.load(CASES)[:2], lambda c: {**result("ESCALATE"), "error": True})
+    assert report["errors"] == 2 and not ev.passes(report)

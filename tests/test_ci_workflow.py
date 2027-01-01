@@ -76,3 +76,24 @@ def test_eval_workflow_installs_pinned_requirements_and_runs_the_gate():
     text = eval_text()
     assert "pip install -r requirements.txt" in text and "python -m agents.review_eval" in text
     assert "secrets.ANTHROPIC_API_KEY" in text and "GITHUB_TOKEN" not in text
+
+
+def all_workflows():
+    folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".github", "workflows")
+    return {n: open(os.path.join(folder, n), encoding="utf-8").read() for n in os.listdir(folder) if n.endswith(".yml")}
+
+
+def test_every_action_is_pinned_to_a_full_commit_sha():
+    import re
+    for name, text in all_workflows().items():
+        for ref in re.findall(r"uses:\s*([^\s#]+)", text):
+            assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", ref), f"{name}: {ref}"
+
+
+def test_codeql_scans_python_and_javascript_with_read_only_contents():
+    text = all_workflows()["codeql.yml"]
+    assert "python" in text and "javascript" in text and "contents: read" in text and "timeout-minutes" in text
+
+
+def test_reviewer_skips_fork_prs_which_have_no_key():
+    assert "head.repo.full_name == github.repository" in all_workflows()["review.yml"]

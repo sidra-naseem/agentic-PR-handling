@@ -24,7 +24,8 @@ def fake_gh(checks, calls, merge_status=200):
     return gh
 
 
-OK = [{"name": "agent-review", "status": "completed", "conclusion": "success"}]
+OK = [{"name": "agent-review", "status": "completed", "conclusion": "success"},
+      {"name": "tests", "status": "completed", "conclusion": "success"}]
 BAD = [{"name": "agent-review", "status": "completed", "conclusion": "failure"}]
 RUNNING = [{"name": "agent-review", "status": "in_progress", "conclusion": None}]
 
@@ -92,52 +93,61 @@ def test_closed_stdin_counts_as_no(monkeypatch):
     assert m.review_and_merge("o/r", 1, "tok", ask=eof) is False
 
 
-RULES = [{"type": "required_status_checks", "parameters": {"required_status_checks": [
-    {"context": "tests"}, {"context": "agent-review"}]}}]
+def test_a_skipped_review_is_not_a_pass():
+    skipped = [{"name": "agent-review", "status": "completed", "conclusion": "skipped"},
+               {"name": "tests", "status": "completed", "conclusion": "success"}]
+    assert m.checks_state(skipped) == "failed"
+    assert m.checks_state(OK[1:]) == "failed"  # agent-review never ran
 
 
-def auto_gh(rules, graphql=None, calls=None):
-    calls = [] if calls is None else calls
-
-    def gh(path, token, **kw):
-        calls.append((kw.get("method", "GET"), path, kw.get("json")))
-        if path.startswith("/repos/o/r/rules/"):
-            return Resp(rules)
-        if path == "/graphql":
-            return Resp(graphql or {"data": {}})
-        return Resp({"node_id": "PR_node"})
-    return gh
+def never(prompt):
+    raise AssertionError("must not ask")
 
 
-def test_required_checks_ignores_other_rules(monkeypatch):
-    monkeypatch.setattr(m, "gh", auto_gh([{"type": "deletion", "parameters": None}] + RULES))
-    assert m.required_checks("o/r", "tok") == {"tests", "agent-review"}
+def test_a_draft_is_never_offered(monkeypatch):
+    setup(monkeypatch, OK)
+    real = m.gh
+    monkeypatch.setattr(m, "gh", lambda path, token, **kw: Resp({"title": "t", "draft": True, "head": {"sha": "abc"}})
+                        if path.endswith("/pulls/1") and not kw.get("headers") else real(path, token, **kw))
+    assert m.review_and_merge("o/r", 1, "tok", ask=never) is False
 
 
-def test_required_checks_survives_an_error_body(monkeypatch):
-    monkeypatch.setattr(m, "gh", auto_gh({"message": "Not Found"}))
-    assert m.required_checks("o/r", "tok") == set()
+def test_a_diff_too_long_to_show_whole_is_never_offered(monkeypatch, capsys):
+    setup(monkeypatch, OK)
+    real = m.gh
+    long_diff = "\n".join(f"+line {i}" for i in range(m.MAX_DIFF_LINES + 1))
+    monkeypatch.setattr(m, "gh", lambda path, token, **kw: Resp(text=long_diff)
+                        if kw.get("headers", {}).get("Accept", "").endswith("diff") else real(path, token, **kw))
+    assert m.review_and_merge("o/r", 1, "tok", ask=never) is False
+    assert "Read it whole on GitHub" in capsys.readouterr().out
 
 
-def test_auto_merge_refused_when_main_does_not_require_both_checks(monkeypatch):
-    calls = []
-    only_tests = [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "tests"}]}}]
-    monkeypatch.setattr(m, "gh", auto_gh(only_tests, calls=calls))
-    ok, msg = m.enable_auto_merge("o/r", 5, "tok")
-    assert not ok and "agent-review" in msg
-    assert not any(c[1] == "/graphql" for c in calls)
+def test_merge_pins_the_reviewed_head_commit(monkeypatch):
+    sent = []
+    setup(monkeypatch, OK)
+    real = m.gh
+
+    def spy(path, token, **kw):
+        if path.endswith("/merge"):
+            sent.append(kw["json"])
+        return real(path, token, **kw)
+    monkeypatch.setattr(m, "gh", spy)
+    assert m.review_and_merge("o/r", 1, "tok", ask=lambda p: "y") is True
+    assert sent == [{"merge_method": "merge", "sha": "abc"}]
 
 
-def test_auto_merge_enabled_sends_the_pr_node_id(monkeypatch):
-    calls = []
-    monkeypatch.setattr(m, "gh", auto_gh(RULES, calls=calls))
-    ok, msg = m.enable_auto_merge("o/r", 5, "tok")
-    sent = [c for c in calls if c[1] == "/graphql"][0]
-    assert ok and sent[0] == "POST" and sent[2]["variables"] == {"id": "PR_node"}
-    assert "enablePullRequestAutoMerge" in sent[2]["query"] and "MERGE" in sent[2]["query"]
+def test_there_is_no_auto_merge_anywhere_in_the_agents():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1] / "agents"
+    text = " ".join(p.read_text(encoding="utf-8") for p in root.glob("*.py"))
+    assert "enablePullRequestAutoMerge" not in text and "--auto-merge" not in text
 
 
-def test_auto_merge_reports_a_graphql_error(monkeypatch):
-    monkeypatch.setattr(m, "gh", auto_gh(RULES, graphql={"errors": [{"message": "Auto merge is not allowed"}]}))
-    ok, msg = m.enable_auto_merge("o/r", 5, "tok")
-    assert not ok and "Auto merge is not allowed" in msg
+def test_console_is_switched_to_utf8(monkeypatch):
+    seen = []
+    import types
+    fake = types.SimpleNamespace(reconfigure=lambda **kw: seen.append(kw))
+    monkeypatch.setattr(m.sys, "stdout", fake)
+    monkeypatch.setattr(m.sys, "stderr", fake)
+    m.utf8_console()
+    assert seen == [{"encoding": "utf-8", "errors": "replace"}] * 2
