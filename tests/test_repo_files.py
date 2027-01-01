@@ -17,8 +17,11 @@ def test_readme_names_only_commands_and_files_that_exist():
         assert os.path.exists(os.path.join(ROOT, path)), path
     for module in re.findall(r"python -m (agents\.\w+)", text):
         assert os.path.exists(os.path.join(ROOT, *module.split("."))  + ".py"), module
-    for folder in ("static/", "worker/", "agents/", "bugbank/", "scripts/", "tests/"):
-        assert os.path.isdir(os.path.join(ROOT, folder)), folder
+    import subprocess
+    tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()
+    layout = text.split("## Layout", 1)[1].split("```")[1]
+    for name in re.findall(r"^([\w./-]+?)[,/]?\s", layout, re.M):
+        assert any(t == name or t.startswith(name + "/") for t in tracked), f"{name} is not in the repository"
 
 
 def test_readme_carries_no_contact_details_or_live_data():

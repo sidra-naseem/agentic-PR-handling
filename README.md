@@ -69,7 +69,6 @@ textsafe.py          NFKC + hidden-character rule (mirrored in worker/textsafe.j
 static/              UI (plain HTML, CSS, JS; no build step)
 worker/              Cloudflare Worker, D1 schema, numbered migrations and rollbacks
 agents/              implementer runner, reviewer, merge helper, reviewer evaluation
-bugbank/             plants known bugs to measure the agents
 scripts/             user admin, smoke test, D1 export, backups
 tests/               pytest (temporary databases, made-up rows) and node tests with a fake D1
 AGENTS.md            the rules both agents follow
