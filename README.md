@@ -31,6 +31,8 @@ task ──> implementer (headless Claude Code, local)      reviewer (GitHub Act
 - **The reviewer is measured.** `agents/review_eval.py` scores it on a hash-pinned set of synthetic bug and
   near-miss diffs, including prompt-injection attacks. It has a dev/test split, repeated runs and 95% Wilson
   intervals. The gate also fails a reviewer that simply escalates everything.
+- **Two reviews must agree.** The eval showed that the same prompt and model can flip a verdict between runs, so
+  every PR is reviewed twice; if the two verdicts differ, the PR is escalated to a human instead of being approved.
 
 ## Security features
 
