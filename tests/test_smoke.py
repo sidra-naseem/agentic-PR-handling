@@ -59,3 +59,19 @@ def test_edit_cannot_move_the_route_off_the_throwaway_customer():
     body = next(b for m, p, b in calls if (m, p) == ("PUT", "/api/routes/9"))
     assert "CustomerID" not in smoke.COLS and "SourceSet" not in smoke.COLS
     assert set(body) == set(smoke.COLS) and body["Origin"] == "EDT"
+
+
+def test_anonymous_live_checks_expect_401_on_the_api_404_on_unknown_pages_and_403_cross_origin(capsys):
+    codes = {"/": 200, "/api/columns": 401, "/api/customers": 401, "/api/versions": 401, "/no-such-page": 404}
+    assert smoke.anonymous(codes.get, lambda p, origin: 403) == 0
+    assert smoke.anonymous({**codes, "/api/customers": 200}.get, lambda p, origin: 403) == 1
+    assert smoke.anonymous(codes.get, lambda p, origin: 401) == 1
+    assert "FAIL" in capsys.readouterr().out
+
+
+def test_live_site_is_not_indexed_and_has_a_404_page():
+    static = os.path.join(ROOT, "static")
+    assert open(os.path.join(static, "robots.txt"), encoding="utf-8").read().split() == ["User-agent:", "*", "Disallow:", "/"]
+    page = open(os.path.join(static, "404.html"), encoding="utf-8").read()
+    assert "<title>" in page and 'href="/"' in page and "<script" not in page
+    assert '"not_found_handling": "404-page"' in open(os.path.join(ROOT, "worker", "wrangler.jsonc"), encoding="utf-8").read()

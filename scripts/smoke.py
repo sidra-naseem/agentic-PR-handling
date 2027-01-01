@@ -1,5 +1,6 @@
 """Smoke test: python scripts/smoke.py [base_url]. No URL = in-process app on a temp DB.
-Live URL with SMOKE_EMAIL and SMOKE_PASSWORD set: logs in first and expects 401 without a login.
+Live URL without credentials: the page loads, every API check answers 401, an unknown page answers 404 and a
+cross-origin write is refused. With SMOKE_EMAIL and SMOKE_PASSWORD set: logs in first and expects 401 without a login.
 The write flow (throwaway customer: add route, edit, export, bulk delete, delete customer) always runs in
 process; against a live URL it runs only with SMOKE_WRITE=1 and an admin login, and deletes what it made."""
 import os, secrets, sys, tempfile
@@ -18,6 +19,19 @@ def run(get, anon=None):
         print("ok  " if status == 401 else "FAIL", "/api/customers without login ->", status)
         bad += [] if status == 401 else ["anon"]
     return 1 if bad else 0
+
+
+def anonymous(get, post):
+    """Live checks that need no account. get(path) and post(path, origin) return status codes."""
+    want = [("/", 200)] + [(p, 401) for p in CHECKS[1:]] + [("/no-such-page", 404)]
+    bad = []
+    for path, code in want:
+        status = get(path)
+        print("ok  " if status == code else "FAIL", path, "->", status, f"(want {code})")
+        bad += [] if status == code else [path]
+    status = post("/api/routes", "https://cross-origin.invalid")
+    print("ok  " if status == 403 else "FAIL", "cross-origin write ->", status, "(want 403)")
+    return 1 if bad or status != 403 else 0
 
 
 def write_flow(call):
@@ -63,7 +77,8 @@ def main():
         import requests
         base, email, pw = sys.argv[1].rstrip("/"), os.environ.get("SMOKE_EMAIL"), os.environ.get("SMOKE_PASSWORD")
         if not (email and pw):
-            return run(lambda p: requests.get(base + p, timeout=10).status_code)
+            return anonymous(lambda p: requests.get(base + p, timeout=10).status_code,
+                             lambda p, origin: requests.post(base + p, json={}, headers={"Origin": origin}, timeout=10).status_code)
         s = requests.Session()
         if s.post(base + "/api/login", json={"email": email, "password": pw}, timeout=10).status_code != 200:
             print("FAIL login")

@@ -37,6 +37,12 @@ test("GET /api/columns returns COLS", async () => {
   assert.equal(COLS.length, 26);
 });
 
+test("a path outside /api that reaches the Worker answers 404, not a login prompt", async () => {
+  const res = await worker.fetch(new Request("http://x/no-such-page"), authed({}));
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: "not found" });
+});
+
 test("GET /api/versions returns distinct SourceSet values", async () => {
   const db = fakeDB([{ SourceSet: "v1" }, { SourceSet: "v2" }]);
   const env = { DB: db };
