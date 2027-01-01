@@ -522,3 +522,9 @@ test("route text with hidden characters is rejected, lookalikes stored in NFKC f
   assert.equal((await postRoute(routeBody({ Origin: "ＬＨＲ" }), db)).status, 200);
   assert.equal(db.calls[0].args[0], "LHR");
 });
+
+test("a path outside /api that reaches the Worker answers 404, not a login prompt", async () => {
+  const res = await worker.fetch(new Request("http://x/no-such-page"), authed({ DB: writeDB() }));
+  assert.equal(res.status, 404);
+  assert.deepEqual(await res.json(), { error: "not found" });
+});

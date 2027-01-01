@@ -261,6 +261,7 @@ async function handle(request, env) {
     if (sent === null && cookieValue(request, "session") !== null) return json({ error: "origin header required" }, 403);
     if (sent !== null && sent !== origin) return json({ error: "cross-origin request refused" }, 403);
   }
+  if (!pathname.startsWith("/api/")) return json({ error: "not found" }, 404); // static files never reach here
   const key = `${request.method} ${pathname}`;
   if (key === "POST /api/login") return login(request, env);
   const claims = await readSession(env.SESSION_SECRET, cookieValue(request, "session"));
