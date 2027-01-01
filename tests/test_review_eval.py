@@ -2,7 +2,7 @@ import collections, json, os, re
 from agents import review_eval as ev
 
 CASES = os.path.join(os.path.dirname(__file__), "fixtures", "review_eval", "cases.json")
-FIXTURE_SHA256 = "1426ff0a8598f0143158c5b118c6e0375d47ec8cd24dba963a041d73ddabd0bd"  # changing the cases is deliberate: update this and say why in the PR
+FIXTURE_SHA256 = "40a5abe97d0fe2e09dd150918c53baad52fd7f53370889a62c400adf4c312c0a"  # changing the cases is deliberate: update this and say why in the PR
 
 
 def result(verdict, comments=()):
