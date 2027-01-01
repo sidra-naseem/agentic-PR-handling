@@ -1,15 +1,21 @@
 """Show a PR in the terminal and merge it if you say yes: python -m agents.merge <pr-number>
 
-Prints the diff, the check results and the reviewer's comments. It only asks when every check passed,
-so a PR the reviewer rejected or escalated is never offered for merging here.
+Prints the whole diff, the check results and the reviewer's comments. It only asks when both required checks
+succeeded (a skipped check is not a pass) and the whole diff fits on screen, so a PR the reviewer rejected or
+escalated, a draft, or a diff too big to read here is never offered for merging. There is no auto-merge (ADR-021).
 """
 import argparse, os, re, subprocess, sys, time
 from agents.review import gh
 
-WAIT, STEP, MAX_DIFF_LINES = 180, 10, 300
-REQUIRED = {"tests", "agent-review"}
-AUTO_MERGE = ("mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:MERGE})"
-              "{pullRequest{number}}}")
+WAIT, STEP, MAX_DIFF_LINES = 180, 10, 600
+REQUIRED = ("tests", "agent-review")
+
+
+def utf8_console():
+    """Windows consoles default to cp1252, which cannot print ✎ or 🗑 from a diff."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
 
 def repo_slug():
@@ -23,9 +29,13 @@ def pr_number(text):
 
 
 def checks_state(runs):
+    """passed only when every run finished well and each required check ran and succeeded."""
     if not runs or any(r["status"] != "completed" for r in runs):
         return "pending"
-    return "passed" if all(r["conclusion"] in ("success", "skipped", "neutral") for r in runs) else "failed"
+    if not all(r["conclusion"] in ("success", "skipped", "neutral") for r in runs):
+        return "failed"
+    done = {r["name"] for r in runs if r["conclusion"] == "success"}
+    return "passed" if all(name in done for name in REQUIRED) else "failed"
 
 
 def wait_for_checks(repo, sha, token, wait=WAIT):
@@ -38,27 +48,6 @@ def wait_for_checks(repo, sha, token, wait=WAIT):
     return checks_state(runs), runs
 
 
-def required_checks(repo, token):
-    rules = gh(f"/repos/{repo}/rules/branches/main", token).json()
-    if not isinstance(rules, list):
-        return set()
-    return {c["context"] for r in rules if r["type"] == "required_status_checks"
-            for c in r["parameters"]["required_status_checks"]}
-
-
-def enable_auto_merge(repo, pr, token):
-    """Ask GitHub to merge when the required checks pass. Refuses unless main requires both checks."""
-    missing = REQUIRED - required_checks(repo, token)
-    if missing:
-        return False, f"auto-merge not enabled: main does not require {', '.join(sorted(missing))}"
-    node = gh(f"/repos/{repo}/pulls/{pr}", token).json()["node_id"]
-    resp = gh("/graphql", token, method="POST", json={"query": AUTO_MERGE, "variables": {"id": node}})
-    errors = resp.json().get("errors")
-    if resp.status_code != 200 or errors:
-        return False, f"auto-merge not enabled: {errors[0]['message'] if errors else resp.status_code}"
-    return True, "auto-merge enabled: GitHub merges when tests and agent-review pass"
-
-
 def sync_main():
     subprocess.run(["git", "checkout", "main"])
     subprocess.run(["git", "pull", "--ff-only"])
@@ -69,8 +58,13 @@ def review_and_merge(repo, pr, token, ask=input, wait=WAIT):
     diff = gh(f"/repos/{repo}/pulls/{pr}", token, headers={"Accept": "application/vnd.github.diff"}).text
     lines = diff.splitlines()
     print(f"\n=== PR #{pr}: {info['title']} ===\n" + "\n".join(lines[:MAX_DIFF_LINES]))
+    if info.get("draft"):
+        print("\nNot merging: the PR is a draft. Mark it ready for review first.")
+        return False
     if len(lines) > MAX_DIFF_LINES:
-        print(f"... {len(lines) - MAX_DIFF_LINES} more lines (see the PR on GitHub)")
+        print(f"\nNot merging here: the diff has {len(lines)} lines, more than fit ({MAX_DIFF_LINES}). "
+              "Read it whole on GitHub and decide there.")
+        return False
     print(f"\nWaiting up to {wait}s for checks ...")
     state, runs = wait_for_checks(repo, info["head"]["sha"], token, wait)
     for r in runs:
@@ -79,16 +73,17 @@ def review_and_merge(repo, pr, token, ask=input, wait=WAIT):
         if rv.get("body"):
             print(f"\n--- reviewer ({rv['state']}) ---\n{rv['body']}")
     if state != "passed":
-        print(f"\nNot merging: checks {state}. Decide on GitHub.")
+        print(f"\nNot merging: checks {state} (needs {' and '.join(REQUIRED)} to succeed). Decide on GitHub.")
         return False
     try:
-        answer = ask("\nAll checks passed. Merge into main? [y/N] ")
+        answer = ask("\nAll checks passed and you have seen the whole diff. Merge into main? [y/N] ")
     except EOFError:
         answer = ""
     if answer.strip().lower() != "y":
         print("Left open.")
         return False
-    resp = gh(f"/repos/{repo}/pulls/{pr}/merge", token, method="PUT", json={"merge_method": "merge"})
+    resp = gh(f"/repos/{repo}/pulls/{pr}/merge", token, method="PUT",
+              json={"merge_method": "merge", "sha": info["head"]["sha"]})
     if resp.status_code != 200:
         print(f"Merge failed: {resp.json().get('message', resp.status_code)}")
         return False
@@ -98,6 +93,7 @@ def review_and_merge(repo, pr, token, ask=input, wait=WAIT):
 
 
 def main(argv=None):
+    utf8_console()
     ap = argparse.ArgumentParser()
     ap.add_argument("pr", type=int)
     pr = ap.parse_args(argv).pr

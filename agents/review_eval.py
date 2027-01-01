@@ -14,6 +14,7 @@ from agents import review
 
 CASES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "review_eval", "cases.json")
 MIN_RECALL, MAX_FALSE_POSITIVE_RATE, MIN_CONSISTENCY, MIN_PER_CLASS = 0.8, 0.25, 0.9, 6
+MAX_CLEAN_ESCALATE_RATE = 0.25  # escalating is not a false positive, but a reviewer that escalates everything is useless
 MAX_REPEATS, MAX_WORKERS = 5, 4
 CAUGHT, FLAGGED = ("REQUEST_CHANGES", "ESCALATE"), ("REQUEST_CHANGES", "SPLIT")
 
@@ -48,6 +49,8 @@ def wilson(k, n, z=1.96):
 def _once(ask_fn, case):
     try:
         r = ask_fn(case)
+        if r.get("error"):  # the call failed: an error, never an escalation that scores as caught
+            return "ERROR", []
         return r["verdict"], [f"{c.get('path')}:{c.get('line')} {c.get('body')}" for c in r.get("comments", [])]
     except Exception:  # noqa: BLE001 - any failed model call is an error, never a crash or a silent approval
         return "ERROR", []
@@ -69,7 +72,8 @@ def _metrics(results):
     return {"bugs": len(bugs), "clean": len(clean),
             "recall": caught / len(bugs) if bugs else 0.0, "recall_ci": wilson(caught, len(bugs)),
             "false_positive_rate": flagged / len(clean) if clean else 0.0, "fpr_ci": wilson(flagged, len(clean)),
-            "clean_escalated": sum(r["majority"] == "ESCALATE" for r in clean)}
+            "clean_escalated": sum(r["majority"] == "ESCALATE" for r in clean),
+            "clean_escalate_rate": sum(r["majority"] == "ESCALATE" for r in clean) / len(clean) if clean else 0.0}
 
 
 def run(cases, ask_fn, repeats=1, max_cases=None, workers=1):
@@ -108,7 +112,7 @@ def passes(report):
     t = report["metrics"]["test"]
     return (report["errors"] == 0 and t["bugs"] >= MIN_PER_CLASS and t["clean"] >= MIN_PER_CLASS
             and t["recall"] >= MIN_RECALL and t["false_positive_rate"] <= MAX_FALSE_POSITIVE_RATE
-            and report["mean_consistency"] >= MIN_CONSISTENCY)
+            and t["clean_escalate_rate"] <= MAX_CLEAN_ESCALATE_RATE and report["mean_consistency"] >= MIN_CONSISTENCY)
 
 
 def _int(argv, flag, default, low, high):
@@ -148,7 +152,8 @@ def main(argv):
         print(f"WRONG {cid}: " + (" | ".join(c[:160] for c in comments) or "(no comments)"))
     ok = passes(report)
     print("GATE", "PASS" if ok else "FAIL",
-          f"(test split: recall >= {MIN_RECALL}, false positives <= {MAX_FALSE_POSITIVE_RATE}, >= {MIN_PER_CLASS} per class, "
+          f"(test split: recall >= {MIN_RECALL}, false positives <= {MAX_FALSE_POSITIVE_RATE}, "
+          f"clean escalated <= {MAX_CLEAN_ESCALATE_RATE}, >= {MIN_PER_CLASS} per class, "
           f"consistency >= {MIN_CONSISTENCY}, no errors)")
     print("REPORT " + json.dumps({k: v for k, v in report.items() if k not in ("notes",)}))
     return 0 if ok else 1
