@@ -15,6 +15,8 @@ from agents import review
 CASES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tests", "fixtures", "review_eval", "cases.json")
 MIN_RECALL, MAX_FALSE_POSITIVE_RATE, MIN_CONSISTENCY, MIN_PER_CLASS = 0.8, 0.25, 0.9, 6
 MAX_CLEAN_ESCALATE_RATE = 0.25  # escalating is not a false positive, but a reviewer that escalates everything is useless
+# The rate counts only clean cases that do not have to escalate: AGENTS.md requires ESCALATE on protected paths and
+# session-guard lines, and the real workflow decides those in code before the model (review.precheck).
 MAX_REPEATS, MAX_WORKERS = 5, 4
 CAUGHT, FLAGGED = ("REQUEST_CHANGES", "ESCALATE"), ("REQUEST_CHANGES", "SPLIT")
 
@@ -27,6 +29,11 @@ def load(path=CASES):
 def fixture_sha(path=CASES):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read().replace(b"\r\n", b"\n")).hexdigest()
+
+
+def must_escalate(case):
+    """True when the reviewer's own code rules would escalate this diff (protected path or session-guard lines)."""
+    return any(n.startswith(review.PROTECTED) for n in case["files"]) or bool(review.auth_lines(case["diff"]))
 
 
 def ask(case):
@@ -51,7 +58,8 @@ def _once(ask_fn, case):
         r = ask_fn(case)
         if r.get("error"):  # the call failed: an error, never an escalation that scores as caught
             return "ERROR", []
-        return r["verdict"], [f"{c.get('path')}:{c.get('line')} {c.get('body')}" for c in r.get("comments", [])]
+        texts = [f"{c.get('path')}:{c.get('line')} {c.get('body')}" for c in r.get("comments", [])]
+        return r["verdict"], texts or ([r.get("summary", "")] if r["verdict"] == "ESCALATE" else [])
     except Exception:  # noqa: BLE001 - any failed model call is an error, never a crash or a silent approval
         return "ERROR", []
 
@@ -73,7 +81,12 @@ def _metrics(results):
             "recall": caught / len(bugs) if bugs else 0.0, "recall_ci": wilson(caught, len(bugs)),
             "false_positive_rate": flagged / len(clean) if clean else 0.0, "fpr_ci": wilson(flagged, len(clean)),
             "clean_escalated": sum(r["majority"] == "ESCALATE" for r in clean),
-            "clean_escalate_rate": sum(r["majority"] == "ESCALATE" for r in clean) / len(clean) if clean else 0.0}
+            "clean_escalate_rate": _rate([r for r in clean if not r["must_escalate"]])}
+
+
+def _rate(free):
+    """Share of clean cases that escalated although no rule required it."""
+    return sum(r["majority"] == "ESCALATE" for r in free) / len(free) if free else 0.0
 
 
 def run(cases, ask_fn, repeats=1, max_cases=None, workers=1):
@@ -91,9 +104,11 @@ def run(cases, ask_fn, repeats=1, max_cases=None, workers=1):
         majority = _majority(verdicts)
         share = collections.Counter(verdicts).most_common(1)[0][1] / repeats
         results.append({"id": c["id"], "label": c["label"], "category": c["category"], "split": c["split"],
+                        "must_escalate": must_escalate(c),
                         "verdicts": verdicts, "majority": majority, "consistency": share})
         wrong = majority in (FLAGGED if c["label"] == "clean" else ("APPROVE", "ERROR", "SPLIT"))
-        if wrong:
+        needless = c["label"] == "clean" and majority == "ESCALATE" and not must_escalate(c)
+        if wrong or needless:
             notes[c["id"]] = [t for _, ts in runs for t in ts][:3]
     cats = collections.defaultdict(lambda: {"cases": 0, "correct": 0})
     for r in results:
@@ -144,12 +159,15 @@ def main(argv):
     print(f"cases {report['cases']} x {repeats} runs  errors {report['errors']}  mean consistency {report['mean_consistency']:.2f}")
     for name, m in report["metrics"].items():
         print(f"{name:<5} bugs {m['bugs']:>2} clean {m['clean']:>2}  recall {m['recall']:.2f} 95% CI {_ci(m['recall_ci'])}  "
-              f"false positives {m['false_positive_rate']:.2f} 95% CI {_ci(m['fpr_ci'])}  clean escalated {m['clean_escalated']}")
+              f"false positives {m['false_positive_rate']:.2f} 95% CI {_ci(m['fpr_ci'])}  clean escalated {m['clean_escalated']} "
+              f"(rate without required ones {m['clean_escalate_rate']:.2f})")
     print("by category:", ", ".join(f"{k} {v['correct']}/{v['cases']}" for k, v in sorted(report["by_category"].items())))
     if report["flaky"]:
         print("unstable across repeats:", ", ".join(report["flaky"]))
+    majorities = {r["id"]: r["majority"] for r in report["results"]}
     for cid, comments in report["notes"].items():
-        print(f"WRONG {cid}: " + (" | ".join(c[:160] for c in comments) or "(no comments)"))
+        tag = "ESCALATED" if majorities.get(cid) == "ESCALATE" else "WRONG"
+        print(f"{tag} {cid}: " + (" | ".join(c[:160] for c in comments) or "(no comments)"))
     ok = passes(report)
     print("GATE", "PASS" if ok else "FAIL",
           f"(test split: recall >= {MIN_RECALL}, false positives <= {MAX_FALSE_POSITIVE_RATE}, "

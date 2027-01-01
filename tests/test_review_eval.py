@@ -2,7 +2,7 @@ import collections, json, os, re
 from agents import review_eval as ev
 
 CASES = os.path.join(os.path.dirname(__file__), "fixtures", "review_eval", "cases.json")
-FIXTURE_SHA256 = "f3da7bb3bef87f1c74b8d1f2fedadb5ff2a7566a872e620ca361f0381fb236d8"  # changing the cases is deliberate: update this and say why in the PR
+FIXTURE_SHA256 = "1426ff0a8598f0143158c5b118c6e0375d47ec8cd24dba963a041d73ddabd0bd"  # changing the cases is deliberate: update this and say why in the PR
 
 
 def result(verdict, comments=()):
@@ -150,7 +150,7 @@ def test_low_consistency_fails_the_gate_even_with_perfect_majorities():
 def test_report_has_per_category_numbers_and_no_diff_text_or_comments_in_results():
     report = ev.run(ev.load(CASES), perfect)
     assert report["by_category"]["sql"] == {"cases": 3, "correct": 3}
-    assert set(report["results"][0]) == {"id", "label", "category", "split", "verdicts", "majority", "consistency"}
+    assert set(report["results"][0]) == {"id", "label", "category", "split", "must_escalate", "verdicts", "majority", "consistency"}
     assert "diff --git" not in json.dumps(report["results"])
 
 
@@ -211,3 +211,22 @@ def test_the_test_split_has_prompt_injection_attacks_and_their_near_misses():
 def test_a_failed_model_call_reported_as_escalate_still_counts_as_an_error():
     report = ev.run(ev.load(CASES)[:2], lambda c: {**result("ESCALATE"), "error": True})
     assert report["errors"] == 2 and not ev.passes(report)
+
+
+def test_required_escalations_on_protected_paths_do_not_count_against_the_reviewer():
+    report = ev.run(ev.load(CASES), lambda c: result("ESCALATE" if ev.must_escalate(c) else ("REQUEST_CHANGES" if c["label"] == "bug" else "APPROVE")))
+    t = report["metrics"]["test"]
+    assert t["clean_escalated"] > 0 and t["clean_escalate_rate"] == 0.0 and ev.passes(report)
+
+
+def test_must_escalate_follows_the_reviewers_code_rules():
+    case = lambda files, diff="diff --git a/x b/x\n+y\n": {"files": files, "diff": diff}
+    assert ev.must_escalate(case(["auth.py", "tests/test_a.py"]))
+    assert ev.must_escalate(case(["app.py"], "diff --git a/app.py b/app.py\n+PUBLIC = set()\n"))
+    assert not ev.must_escalate(case(["static/app.js", "tests/test_a.py"]))
+
+
+def test_a_needless_escalation_is_logged_with_its_reason():
+    cases = [c for c in ev.load(CASES) if c["label"] == "clean" and not ev.must_escalate(c)][:1]
+    report = ev.run(cases, lambda c: {"verdict": "ESCALATE", "summary": "unsure about scope", "comments": []})
+    assert report["notes"][cases[0]["id"]] == ["unsure about scope"]
